@@ -1,0 +1,5 @@
+agent_model: gpt-6.2-sol
+judge_model: gpt-6-luna
+judge_max_output_tokens: 128
+judge_reasoning_effort: low
+judge_timeout_s: 10.0
