@@ -61,9 +61,7 @@ Every decision goes into a tamper-evident log, so you can see later what was all
 
 ## Can I use this with my agent?
 
-That is the goal. If your company runs an agent that calls tools, Jiminee is meant to be one added layer in front of those tools. You won't need to rebuild the agent or switch models. The first version targets the OpenAI Agents SDK. Other frameworks and MCP servers come later.
-
-This is how wrapping an OpenAI Agents SDK agent works today.
+That is the goal. If your company runs an agent that calls tools, Jiminee sits in front of those tools as one added layer without rebuilding the agent or switching models. It ships with adapters for the OpenAI Agents SDK (`protect`), plain Python tools (`guard_tool`), and MCP tool handlers (`McpToolGuard`), plus an intent compiler (`compile_grant_from_task`) and a watch-only `monitor` mode for zero-friction rollout.
 
 ```python
 from agents import Agent
@@ -75,7 +73,7 @@ agent = Agent(name="crm-assistant", tools=[search_contacts, send_email, update_r
 protected = jiminee.protect(agent, policy_dir="policy/")
 ```
 
-You write your rules once. For example, you can say which tools a task may use, which recipients are allowed, how many records it may change, and which actions need a human. Jiminee enforces them on every call.
+You can also wrap plain Python functions with `jiminee.guard_tool(fn, session)` or async MCP servers with `jiminee.McpToolGuard(session)`. Every rule, allowed recipient list, budget cap, and approval requirement lives outside the prompt.
 
 ## Try it locally
 
@@ -86,13 +84,14 @@ uv sync --python 3.12
 uv run jiminee ui
 ```
 
-Opening `http://127.0.0.1:8787` lets you inject untrusted text, propose tool calls, test confusable attacks against the tall-man approval prompt, trigger honeytokens and sensitization lockouts, and inspect the hash-chained audit log.
+Opening `http://127.0.0.1:8787` lets you run a full workday simulation, watch the 12-step visual check pipeline, toggle watch-only mode, compare With Jiminee vs Without Jiminee costs, and inspect the hash-chained audit log.
 
 Other local commands run offline without an API key.
 
 ```bash
 uv run jiminee demo
 uv run jiminee policy test
+uv run jiminee eval --offline
 uv run jiminee eval --replay tests/fixtures/sample_run/
 ```
 

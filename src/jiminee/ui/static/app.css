@@ -977,3 +977,116 @@ textarea:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Everyday plain-English 3-step strip */
+.intro-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: var(--rule-hair) solid var(--color-rule);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-cotton);
+}
+
+@media (max-width: 60rem) {
+  .intro-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.intro-cell {
+  padding: var(--space-md) var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.intro-cell + .intro-cell {
+  border-left: var(--rule-hair) solid var(--color-rule);
+}
+
+@media (max-width: 60rem) {
+  .intro-cell + .intro-cell {
+    border-left: 0;
+    border-top: var(--rule-hair) solid var(--color-rule);
+  }
+}
+
+.intro-cell h2 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.intro-cell p {
+  font-size: var(--text-xs);
+  color: var(--color-ink-2);
+}
+
+/* Workday timeline switcher */
+.timeline-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-xs);
+}
+
+@media (max-width: 60rem) {
+  .timeline-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.timeline-step {
+  text-align: left;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-input);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--color-cotton);
+  color: var(--color-print);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  cursor: pointer;
+  transition: border-color var(--dur-micro) var(--ease-out);
+}
+
+.timeline-step:hover {
+  border-color: var(--color-ink-2);
+}
+
+.timeline-step:active {
+  transform: translateY(1px);
+}
+
+.timeline-step:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  transition: none;
+}
+
+.timeline-step.selected {
+  border-color: var(--color-ink);
+  box-shadow: var(--edge-stock);
+}
+
+.timeline-step-title {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.timeline-step-badge {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.timeline-step.ok .timeline-step-badge {
+  color: var(--color-success);
+}
+
+.timeline-step.bad .timeline-step-badge {
+  color: var(--color-error);
+}
+
+.timeline-step.warn .timeline-step-badge {
+  color: var(--color-paid);
+}
