@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --python 3.12
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Type check
+        run: uv run pyright
+
+      - name: Policy and architectural invariants
+        run: uv run python scripts/ci_checks.py
+
+      - name: Unit and property tests
+        run: uv run pytest -v
+
+      - name: Policy regression suite
+        run: uv run jiminee policy test
+
+      - name: Offline replay benchmark check
+        env:
+          OPENAI_API_KEY: ""
+        run: uv run jiminee eval --replay tests/fixtures/sample_run/

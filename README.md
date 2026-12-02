@@ -7,7 +7,7 @@
 Jiminee is a conscience for AI agents. It sits between an agent and the tools it uses, such as email, a CRM, or a file system. Before any tool runs, Jiminee checks whether the action is something the user actually asked for. If it isn't, the action doesn't happen.
 
 > [!NOTE]
-> Status is design phase. The plan is written and no code has shipped yet. See the [product requirements](docs/PRD.md).
+> The v0.2 MVP is implemented. It includes the deterministic reference monitor, OpenAI Agents SDK adapter, interactive local web playground (`jiminee ui`), policy test suite, and offline replay harness. Live OpenAI eval sweeps require an `OPENAI_API_KEY` environment variable. See the [product requirements](docs/PRD.md).
 
 ## Why this exists
 
@@ -63,7 +63,7 @@ Every decision goes into a tamper-evident log, so you can see later what was all
 
 That is the goal. If your company runs an agent that calls tools, Jiminee is meant to be one added layer in front of those tools. You won't need to rebuild the agent or switch models. The first version targets the OpenAI Agents SDK. Other frameworks and MCP servers come later.
 
-This is what adding it is planned to look like. It is a sketch, not working code yet.
+This is how wrapping an OpenAI Agents SDK agent works today.
 
 ```python
 from agents import Agent
@@ -76,6 +76,25 @@ protected = jiminee.protect(agent, policy_dir="policy/")
 ```
 
 You write your rules once. For example, you can say which tools a task may use, which recipients are allowed, how many records it may change, and which actions need a human. Jiminee enforces them on every call.
+
+## Try it locally
+
+Install dependencies with Python 3.12 and launch the interactive playground, offline demo, or verification checks.
+
+```bash
+uv sync --python 3.12
+uv run jiminee ui
+```
+
+Opening `http://127.0.0.1:8787` lets you inject untrusted text, propose tool calls, test confusable attacks against the tall-man approval prompt, trigger honeytokens and sensitization lockouts, and inspect the hash-chained audit log.
+
+Other local commands run offline without an API key.
+
+```bash
+uv run jiminee demo
+uv run jiminee policy test
+uv run jiminee eval --replay tests/fixtures/sample_run/
+```
 
 ## What Jiminee does not claim
 
@@ -91,4 +110,4 @@ Jiminee does not stop an agent from being fooled. It limits what a fooled agent 
 
 The name Jiminee nods to Jiminy Cricket and to Hendrycks et al., [What Would Jiminy Cricket Do? Towards Agents That Behave Morally](https://arxiv.org/abs/2110.13136) (NeurIPS 2021). Because `jiminy` was already taken, the project uses Jiminee. That paper built an "artificial conscience" benchmark. This project builds the part that enforces it at the tool boundary.
 
-The planned license is Apache 2.0.
+Licensed under [Apache License 2.0](LICENSE). Security reports follow [SECURITY.md](SECURITY.md).
