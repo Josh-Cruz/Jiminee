@@ -253,7 +253,7 @@ When a replay runs under a modified bundle, the CLI reports the old and new verd
 
 ### 7.9 OpenAI Agents SDK adapter
 
-The adapter wraps every `function_tool` with `@tool_input_guardrail` and `@tool_output_guardrail`. At startup, a coverage check inspects the agent's tool list and raises `CoverageError` if any tool is an unmediated hosted tool (web search, file search, hosted MCP, code interpreter, shell, computer use) or an unmediated agent handoff.
+The adapter wraps every `function_tool` with `@tool_input_guardrail` and `@tool_output_guardrail`. At startup, a coverage check inspects the agent's tool list and raises `CoverageError` if any tool is an unmediated hosted tool (web search, file search, hosted MCP, code interpreter, shell, computer use) or an unmediated agent handoff. The planned public entry point is `jiminee.protect(agent, policy_dir)`, which returns the agent with every tool wrapped and runs the coverage check.
 
 A single `try/except` boundary around the gateway call in `@tool_input_guardrail` catches unexpected exceptions and converts them to `Decision` with verdict `DENY` and rule `ENGINE-ERR-001` (except for `EffectClass.READ` tools marked `degrade_ok: true`). When human approval is granted, the `ApprovalGranted` event binds to the exact `args_sha256`, expires after a configurable TTL (default 120 seconds), and is consumed on first execution to prevent TOCTOU swaps. Verifying exact `openai-agents` 0.26.x guardrail field names is a Day 1 task before writing adapter code.
 
