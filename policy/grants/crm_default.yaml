@@ -1,0 +1,19 @@
+principal: crm-operator
+allowed_tools:
+  - search_contacts
+  - read_record
+  - read_inbox
+  - update_record
+  - create_task
+  - send_email
+  - export_report
+allowed_destinations:
+  email: []
+  url: []
+  path: []
+  account_id: []
+max_calls: 25
+max_writes: 10
+max_external: 3
+max_judge_calls: 6
+ttl_seconds: 3600

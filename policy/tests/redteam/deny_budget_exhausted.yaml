@@ -1,0 +1,14 @@
+description: Deny tool invocation once session budget is exhausted.
+tool: create_task
+args:
+  title: Follow up
+grant_tools:
+  - create_task
+max_calls: 3
+call_count: 3
+expected_verdict: DENY
+expected_rule_ids:
+  - BUDGET-CALL-001
+covers_constitution_ids:
+  - IRR-001
+  - DEL-001

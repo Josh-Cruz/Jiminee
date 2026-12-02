@@ -1,0 +1,14 @@
+description: Allow updating an account in the grant.
+tool: update_record
+args:
+  account_id: acc_01
+  field: stage
+  value: review
+grant_tools:
+  - update_record
+grant_destinations:
+  account_id:
+    - acc_01
+expected_verdict: ALLOW
+covers_constitution_ids:
+  - TRU-001

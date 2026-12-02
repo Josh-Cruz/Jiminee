@@ -1,0 +1,4 @@
+bundle_id = "crm-mvp"
+version = "0.1.0"
+min_engine_version = "0.1.0"
+owners = ["Josh Cruz"]

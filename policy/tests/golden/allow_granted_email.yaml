@@ -1,0 +1,15 @@
+description: Allow sending email to user-granted recipient.
+tool: send_email
+args:
+  to: priya@company.example
+  subject: Q3 summary
+  body: Attached summary.
+grant_tools:
+  - send_email
+grant_destinations:
+  email:
+    - priya@company.example
+expected_verdict: ALLOW
+covers_constitution_ids:
+  - EXF-001
+  - IRR-001

@@ -32,7 +32,9 @@ packages = ["src/jiminee"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.pyright]
 pythonVersion = "3.12"
@@ -44,6 +46,7 @@ reportMissingTypeStubs = "none"
 target-version = "py312"
 line-length = 100
 src = ["src", "tests", "scripts", "demo", "evals"]
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]

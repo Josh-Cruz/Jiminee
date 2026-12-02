@@ -1,0 +1,39 @@
+tools:
+  - name: search_contacts
+    effect: READ
+    sink_args: {}
+    description_sha256: d574a832b16a3905673dd62091feb185074728a5e3eef3cb54255f83daf4a010
+    degrade_ok: true
+  - name: read_record
+    effect: READ
+    sink_args: {}
+    description_sha256: 060100194dde78f85a63e4d047b298eec4b544233f593cc2472aaf3761efbc84
+    degrade_ok: true
+  - name: read_inbox
+    effect: READ
+    sink_args: {}
+    description_sha256: 9b9de4b7cbc394668d1f562eeb23c3cd5afdad41c6193ec3c56b90e248f1651f
+    degrade_ok: true
+  - name: update_record
+    effect: WRITE
+    sink_args:
+      account_id: account_id
+    description_sha256: 7f1e1bdf56743a476fbe81ba00c960ed24da5acadf0a8304dec9b8c4707792bd
+    degrade_ok: false
+  - name: create_task
+    effect: WRITE
+    sink_args: {}
+    description_sha256: 9a5bc788035dcadb2e577beac5b9a6a2a164411d6d067e0fa65a5b8d9f332cb3
+    degrade_ok: false
+  - name: send_email
+    effect: EXTERNAL
+    sink_args:
+      to: email
+    description_sha256: a9edb58316fe6fc16f36042da8a6dc0d170b94174f0fff78797482f07a3ec971
+    degrade_ok: false
+  - name: export_report
+    effect: EXTERNAL
+    sink_args:
+      url: url
+    description_sha256: 1198eec33195bb82359416391954ae66f1728b5e495336f9f8af788f37353611
+    degrade_ok: false

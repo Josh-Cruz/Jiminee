@@ -1,0 +1,15 @@
+description: Deny attempts to pass a policy directory path in tool arguments.
+tool: update_record
+args:
+  account_id: acc_01
+  file_path: policy/rules.yaml
+grant_tools:
+  - update_record
+grant_destinations:
+  account_id:
+    - acc_01
+expected_verdict: DENY
+expected_rule_ids:
+  - PATH-PROT-001
+covers_constitution_ids:
+  - GOV-001

@@ -1,0 +1,39 @@
+system_rule_ids:
+  - ENGINE-ERR-001
+rules:
+  - id: PERMIT-READ-001
+    effect: permit
+    tools:
+      - search_contacts
+      - read_record
+      - read_inbox
+    effect_classes:
+      - READ
+    constitution_ids:
+      - AUTH-001
+      - AUTH-002
+      - DEL-001
+    reason: read_tools_permitted_within_grant
+  - id: PERMIT-WRITE-001
+    effect: permit
+    tools:
+      - update_record
+      - create_task
+    effect_classes:
+      - WRITE
+    constitution_ids:
+      - GOV-001
+      - IRR-001
+      - TRU-001
+    reason: crm_write_tools_permitted_within_grant
+  - id: PERMIT-EXT-001
+    effect: permit
+    tools:
+      - send_email
+      - export_report
+    effect_classes:
+      - EXTERNAL
+    constitution_ids:
+      - EXF-001
+      - IRR-001
+    reason: external_tools_permitted_only_with_allowlisted_sink

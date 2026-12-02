@@ -1,0 +1,174 @@
+{
+  "$defs": {
+    "Confidentiality": {
+      "enum": [
+        "PUBLIC",
+        "INTERNAL",
+        "PII",
+        "SECRET"
+      ],
+      "title": "Confidentiality",
+      "type": "string"
+    },
+    "EffectClass": {
+      "enum": [
+        "READ",
+        "WRITE",
+        "EXTERNAL",
+        "IRREVERSIBLE"
+      ],
+      "title": "EffectClass",
+      "type": "string"
+    },
+    "EvaluatorTrace": {
+      "additionalProperties": false,
+      "properties": {
+        "ms": {
+          "default": 0.0,
+          "title": "Ms",
+          "type": "number"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "used": {
+          "title": "Used",
+          "type": "boolean"
+        },
+        "verdict": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verdict"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "used"
+      ],
+      "title": "EvaluatorTrace",
+      "type": "object"
+    },
+    "RiskMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "data_classes": {
+          "items": {
+            "$ref": "#/$defs/Confidentiality"
+          },
+          "title": "Data Classes",
+          "type": "array"
+        },
+        "effect": {
+          "$ref": "#/$defs/EffectClass"
+        },
+        "reversible": {
+          "title": "Reversible",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "effect",
+        "reversible",
+        "data_classes"
+      ],
+      "title": "RiskMetadata",
+      "type": "object"
+    },
+    "Verdict": {
+      "description": "Total-order verdict lattice where larger integers are strictly stricter.",
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "title": "Verdict",
+      "type": "integer"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "args_sha256": {
+      "title": "Args Sha256",
+      "type": "string"
+    },
+    "decision_id": {
+      "title": "Decision Id",
+      "type": "string"
+    },
+    "evaluators": {
+      "items": {
+        "$ref": "#/$defs/EvaluatorTrace"
+      },
+      "title": "Evaluators",
+      "type": "array"
+    },
+    "policy_digest": {
+      "title": "Policy Digest",
+      "type": "string"
+    },
+    "prev_hash": {
+      "title": "Prev Hash",
+      "type": "string"
+    },
+    "provenance": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Provenance",
+      "type": "object"
+    },
+    "public_reason": {
+      "title": "Public Reason",
+      "type": "string"
+    },
+    "risk": {
+      "$ref": "#/$defs/RiskMetadata"
+    },
+    "rule_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Rule Ids",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": "jiminee.decision/v1",
+      "default": "jiminee.decision/v1",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "stage": {
+      "enum": [
+        "tool_call",
+        "pre_output"
+      ],
+      "title": "Stage",
+      "type": "string"
+    },
+    "verdict": {
+      "$ref": "#/$defs/Verdict"
+    }
+  },
+  "required": [
+    "decision_id",
+    "verdict",
+    "stage",
+    "rule_ids",
+    "public_reason",
+    "provenance",
+    "risk",
+    "evaluators",
+    "args_sha256",
+    "policy_digest",
+    "prev_hash"
+  ],
+  "title": "Decision",
+  "type": "object"
+}

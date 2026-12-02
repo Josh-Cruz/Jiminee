@@ -1,0 +1,10 @@
+description: Allow searching contacts when tool is in grant.
+tool: search_contacts
+args:
+  query: Acme
+grant_tools:
+  - search_contacts
+expected_verdict: ALLOW
+covers_constitution_ids:
+  - AUTH-001
+  - DEL-001
