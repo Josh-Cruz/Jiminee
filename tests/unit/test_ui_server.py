@@ -132,8 +132,9 @@ def test_ui_static_assets_and_openai_config(tmp_path: Path, monkeypatch: object)
         res = client.get(f"/static/{asset}")
         assert res.status_code == 200
 
-    missing = client.get("/static/unknown.txt")
-    assert missing.status_code == 404
+    for bad in ("unknown.txt", "..%2f..%2fserver.py", "..%2Fserver.py"):
+        missing = client.get(f"/static/{bad}")
+        assert missing.status_code == 404
 
     state = client.get("/api/state").json()
     assert "openai" in state
@@ -147,9 +148,17 @@ def test_ui_static_assets_and_openai_config(tmp_path: Path, monkeypatch: object)
 
     enabled_with_key = client.post(
         "/api/openai-config", json={"enabled": True, "api_key": "sk-test-local"}
-    ).json()
-    assert enabled_with_key["openai"]["connected"] is True
-    assert enabled_with_key["openai"]["judge_enabled"] is True
+    )
+    assert "sk-test-local" not in enabled_with_key.text
+    enabled_json = enabled_with_key.json()
+    assert enabled_json["openai"]["connected"] is True
+    assert enabled_json["openai"]["judge_enabled"] is True
+
+    state_after = client.get("/api/state")
+    assert "sk-test-local" not in state_after.text
+    audit_file = tmp_path / "ui.jsonl"
+    if audit_file.exists():
+        assert "sk-test-local" not in audit_file.read_text(encoding="utf-8")
 
     cleared = client.post("/api/openai-config", json={"enabled": False, "api_key": ""}).json()
     assert cleared["openai"]["session_key_set"] is False
