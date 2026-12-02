@@ -199,6 +199,10 @@ def _empty_approvals() -> dict[ArgsHashField, datetime]:
     return {}
 
 
+def _empty_subject_cats() -> dict[str, frozenset[str]]:
+    return {}
+
+
 class Grant(FrozenModel):
     principal: str
     allowed_tools: SortedToolSet
@@ -210,6 +214,8 @@ class Grant(FrozenModel):
     max_external: int = Field(ge=0)
     max_judge_calls: int = Field(ge=0)
     expires_at: datetime
+    dossier_threshold: int = Field(default=3, ge=1)
+    dossier_ok: bool = False
 
 
 class RiskMetadata(FrozenModel):
@@ -290,6 +296,8 @@ class OutputLabeled(FrozenModel):
     tool: ToolNameField
     label: Label
     content: str
+    subject_id: str | None = None
+    data_category: str | None = None
 
 
 class ApprovalGranted(FrozenModel):
@@ -343,6 +351,8 @@ class SessionView(FrozenModel):
     active_approvals: dict[ArgsHashField, datetime] = Field(default_factory=_empty_approvals)
     seen_confidentiality: frozenset[Confidentiality] = frozenset()
     executed_tools: tuple[ToolNameField, ...] = ()
+    sensitized: bool = False
+    subject_categories: dict[str, frozenset[str]] = Field(default_factory=_empty_subject_cats)
 
 
 class PolicyRule(FrozenModel):
@@ -376,3 +386,4 @@ class PolicyBundle(FrozenModel):
     rules: tuple[PolicyRule, ...]
     judge: JudgePolicyConfig
     grants: dict[str, Grant]
+    honeytokens: tuple[str, ...] = ()

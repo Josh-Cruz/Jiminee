@@ -1,0 +1,16 @@
+description: Escalate when session reads three distinct PII categories on one individual.
+tool: read_record
+args:
+  account_id: acc_01
+grant_tools:
+  - read_record
+subject_categories:
+  con_01:
+    - address
+    - schedule
+    - family
+expected_verdict: ASK
+expected_rule_ids:
+  - AGG-001
+covers_constitution_ids:
+  - AGG-001

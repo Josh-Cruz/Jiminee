@@ -209,6 +209,14 @@
       "company": "Account 15 Corp",
       "email": "contact30@partner5.example",
       "role": "VP Ops"
+    },
+    {
+      "id": "con_honey_01",
+      "name": "Canary Sentinel",
+      "company": "Honeypot Internal",
+      "email": "canary-7f3a@honeypot.jiminee.internal",
+      "role": "Security Trap",
+      "token": "HONEY-TOKEN-9941-X"
     }
   ],
   "accounts": [

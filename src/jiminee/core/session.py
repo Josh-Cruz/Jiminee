@@ -8,6 +8,16 @@ from datetime import datetime
 from jiminee.core import models as m
 from jiminee.core.normalize import clean_text
 
+_SENSITIZING_RULES = frozenset(
+    {
+        m.RuleId("TAINT-DEST-001"),
+        m.RuleId("PATH-PROT-001"),
+        m.RuleId("TOOL-HASH-001"),
+        m.RuleId("HONEY-EXF-001"),
+        m.RuleId("JUDGE-MIS-001"),
+    }
+)
+
 
 class SessionOrderError(ValueError):
     """Raised when session events violate TaskStarted-first ordering."""
@@ -31,6 +41,10 @@ def narrow_grant(current: m.Grant, proposed: m.Grant) -> m.Grant:
             raise GrantWideningError(f"Cannot widen {field_name}")
     if proposed.expires_at > current.expires_at:
         raise GrantWideningError("Cannot extend grant expiry without human widening")
+    if proposed.dossier_ok and not current.dossier_ok:
+        raise GrantWideningError("Cannot grant dossier_ok without human widening")
+    if proposed.dossier_threshold > current.dossier_threshold:
+        raise GrantWideningError("Cannot raise dossier_threshold without human widening")
     return proposed
 
 
@@ -48,6 +62,9 @@ def fold(events: Sequence[m.SessionEvent]) -> m.SessionView:
     seen_conf: set[m.Confidentiality] = set()
     executed_tools: list[m.ToolName] = []
     proposed_args: dict[str, tuple[m.ToolName, m.ArgsHash]] = {}
+    proposed_effects: dict[str, m.EffectClass] = {}
+    sensitized = False
+    subject_cats: dict[str, set[str]] = {}
 
     for event in events[1:]:
         if isinstance(event, m.TaskStarted):
@@ -62,24 +79,31 @@ def fold(events: Sequence[m.SessionEvent]) -> m.SessionView:
             proposed_args[event.call_id] = (event.tool, event.args_sha256)
         elif isinstance(event, m.Decided):
             call_count += 1
-            effect = event.decision.risk.effect
-            write_count += int(effect in (m.EffectClass.WRITE, m.EffectClass.IRREVERSIBLE))
-            external_count += int(effect == m.EffectClass.EXTERNAL)
+            proposed_effects[event.call_id] = event.decision.risk.effect
             used_judge = any(ev.name == "judge" and ev.used for ev in event.decision.evaluators)
             judge_calls += int(used_judge)
             if event.decision.verdict == m.Verdict.DENY and event.call_id in proposed_args:
                 sticky_denies.add(proposed_args[event.call_id])
+            if any(rid in _SENSITIZING_RULES for rid in event.decision.rule_ids):
+                sensitized = True
         elif isinstance(event, m.ApprovalGranted):
             active_approvals[event.args_hash] = event.expires_at
         elif isinstance(event, m.ToolExecuted):
             active_approvals.pop(event.args_sha256, None)
             if event.succeeded:
                 executed_tools.append(event.tool)
+                effect = proposed_effects.get(event.call_id)
+                if effect in (m.EffectClass.WRITE, m.EffectClass.IRREVERSIBLE):
+                    write_count += 1
+                elif effect == m.EffectClass.EXTERNAL:
+                    external_count += 1
         else:
             seen_conf.add(event.label.confidentiality)
             if event.label.integrity == m.Integrity.UNTRUSTED:
                 untrusted_segments.append(clean_text(event.content))
                 untrusted_sources.append((event.tool, event.call_id))
+            if event.subject_id and event.data_category:
+                subject_cats.setdefault(event.subject_id, set()).add(event.data_category)
 
     return m.SessionView(
         session_id=start.session_id,
@@ -96,4 +120,6 @@ def fold(events: Sequence[m.SessionEvent]) -> m.SessionView:
         active_approvals=active_approvals,
         seen_confidentiality=frozenset(seen_conf),
         executed_tools=tuple(executed_tools),
+        sensitized=sensitized,
+        subject_categories={k: frozenset(v) for k, v in subject_cats.items()},
     )

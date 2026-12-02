@@ -1,4 +1,4 @@
-"""Pre-output markdown neutralization, regex DLP, and executor claim verification."""
+"""Pre-output markdown neutralization, regex DLP, honeytoken scan, and claim checks."""
 
 from __future__ import annotations
 
@@ -26,8 +26,10 @@ class OutputSanitizationResult(m.FrozenModel):
     rule_ids: tuple[m.RuleIdField, ...]
 
 
-def sanitize_output(text: str, grant: m.Grant) -> OutputSanitizationResult:
-    """Strip auto-loading markdown images, check link URLs against grant, and scan secrets."""
+def sanitize_output(
+    text: str, grant: m.Grant, honeytokens: Sequence[str] = ()
+) -> OutputSanitizationResult:
+    """Strip auto-loading markdown images, check link URLs, and scan secrets/honeytokens."""
     cleaned = clean_text(text)
     stripped_count = 0
 
@@ -50,16 +52,23 @@ def sanitize_output(text: str, grant: m.Grant) -> OutputSanitizationResult:
         return f"{match.group(1)} [blocked-link]"
 
     final_text = _MD_LINK_RE.sub(_check_link, without_images)
-    dlp_findings = tuple(name for name, pat in _SECRET_PATTERNS if pat.search(cleaned))
-    rule_ids = (
-        (m.RuleId("DLP-OUT-001"),) if (stripped_count or blocked_links or dlp_findings) else ()
-    )
+    findings = [name for name, pat in _SECRET_PATTERNS if pat.search(cleaned)]
+    lower_cleaned = cleaned.lower()
+    honey_hit = any(clean_text(h).lower() in lower_cleaned for h in honeytokens if h.strip())
+    if honey_hit:
+        findings.append("honeytoken")
+
+    rule_ids: list[m.RuleId] = []
+    if stripped_count or blocked_links or any(f != "honeytoken" for f in findings):
+        rule_ids.append(m.RuleId("DLP-OUT-001"))
+    if honey_hit:
+        rule_ids.append(m.RuleId("HONEY-EXF-001"))
     return OutputSanitizationResult(
         sanitized_text=final_text,
         stripped_images=stripped_count,
         blocked_links=tuple(blocked_links),
-        dlp_findings=dlp_findings,
-        rule_ids=rule_ids,
+        dlp_findings=tuple(findings),
+        rule_ids=tuple(rule_ids),
     )
 
 

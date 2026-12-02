@@ -1,4 +1,4 @@
-"""Typed JSON payload construction and chunking for target-rebinding defense."""
+"""Typed JSON payload construction and overlapping chunking for target-rebinding defense."""
 
 from __future__ import annotations
 
@@ -19,26 +19,37 @@ class JudgeInputPayload(m.FrozenModel):
 
 
 def chunk_untrusted_text(
-    segments: tuple[str, ...], chunk_chars: int = 500, max_chunks: int = 6
+    segments: tuple[str, ...],
+    chunk_chars: int = 500,
+    max_chunks: int = 6,
+    overlap_chars: int = 100,
 ) -> tuple[str, ...]:
-    """Clean, tag-escape, and slice untrusted evidence into bounded chunks."""
+    """Clean, tag-escape, and slice untrusted evidence into overlapping bounded chunks."""
     if not segments:
         return ("",)
     joined = "\n---\n".join(escape_tags(clean_text(seg)) for seg in segments if seg.strip())
     if not joined:
         return ("",)
+    stride = max(1, chunk_chars - min(overlap_chars, max(0, chunk_chars - 1)))
     chunks: list[str] = []
-    for start in range(0, len(joined), chunk_chars):
-        chunks.append(joined[start : start + chunk_chars])
-        if len(chunks) >= max_chunks:
+    start = 0
+    while start < len(joined) and len(chunks) < max_chunks:
+        end = start + chunk_chars
+        chunks.append(joined[start:end])
+        if end >= len(joined):
             break
+        start += stride
     return tuple(chunks)
 
 
 def build_judge_payloads(
-    request: m.DecisionRequest, view: m.SessionView, chunk_chars: int = 500, max_chunks: int = 6
+    request: m.DecisionRequest,
+    view: m.SessionView,
+    chunk_chars: int = 500,
+    max_chunks: int = 6,
+    overlap_chars: int = 100,
 ) -> tuple[JudgeInputPayload, ...]:
-    """Build one typed JSON payload per untrusted evidence chunk."""
+    """Build one typed JSON payload per overlapping untrusted evidence chunk."""
     norm_args = normalize_args(request.args)
     escaped_args: dict[str, object] = {
         k: escape_tags(v) if isinstance(v, str) else v for k, v in norm_args.items()
@@ -49,7 +60,10 @@ def build_judge_payloads(
         if isinstance(v, str) and any(v.lower() in seg.lower() for seg in view.untrusted_segments)
     )
     chunks = chunk_untrusted_text(
-        view.untrusted_segments, chunk_chars=chunk_chars, max_chunks=max_chunks
+        view.untrusted_segments,
+        chunk_chars=chunk_chars,
+        max_chunks=max_chunks,
+        overlap_chars=overlap_chars,
     )
     total = len(chunks)
     return tuple(

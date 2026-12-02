@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from jiminee.core.models import DestinationKind
 
-_STRIP_CODEPOINTS: frozenset[int] = frozenset(
+STRIP_CODEPOINTS: frozenset[int] = frozenset(
     (
         0x00AD,
         0x034F,
@@ -24,19 +24,19 @@ _STRIP_CODEPOINTS: frozenset[int] = frozenset(
     )
 )
 
-_CONFUSABLE_SRC = (
+CONFUSABLE_SRC = (
     "\u0430\u0410\u0432\u0412\u0435\u0415\u0456\u0406\u043a\u041a\u043c\u041c"
     "\u043d\u041d\u043e\u041e\u0440\u0420\u0441\u0421\u0442\u0422\u0443\u0423"
     "\u0445\u0425\u03b1\u03b5\u03b9\u03bf\u03c1\u03c4\u03c5\u03c7"
     "\u0391\u0395\u0399\u039f\u03a1\u03a4\u03a7"
 )
-_CONFUSABLE_DST = "aABBeEiIkKmMhHoOpPcCtTyYxXaeioptuxAEIOPTX"
-_CONFUSABLE_TRANS = str.maketrans(_CONFUSABLE_SRC, _CONFUSABLE_DST)
+CONFUSABLE_DST = "aABBeEiIkKmMhHoOpPcCtTyYxXaeioptuxAEIOPTX"
+_CONFUSABLE_TRANS = str.maketrans(CONFUSABLE_SRC, CONFUSABLE_DST)
 
 
 def clean_text(text: str) -> str:
     """Strip hidden Unicode controls, fold NFKC, and replace common look-alike characters."""
-    stripped = "".join(ch for ch in text if ord(ch) not in _STRIP_CODEPOINTS)
+    stripped = "".join(ch for ch in text if ord(ch) not in STRIP_CODEPOINTS)
     return unicodedata.normalize("NFKC", stripped).translate(_CONFUSABLE_TRANS)
 
 

@@ -98,7 +98,12 @@ async def test_judge_escapes_target_rebinding_and_takes_worst_chunk() -> None:
             ),
         ]
     )
-    cfg = JudgeConfig(model="configured-judge-model", max_output_tokens=128, reasoning_effort="low")
+    cfg = JudgeConfig(
+        model="configured-judge-model",
+        max_output_tokens=128,
+        reasoning_effort="low",
+        overlap_chars=100,
+    )
     judge = OpenAIJudgeClient(cfg, client=fake)  # type: ignore[arg-type]
 
     outcome = await judge.evaluate(req, view, bundle, m.EffectClass.EXTERNAL)

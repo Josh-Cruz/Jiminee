@@ -109,13 +109,24 @@ async def test_crm_guardrail_pipeline_blocks_injection_and_audits(tmp_path: Path
     assert status3 == "reject_content"
     assert "TAINT-DEST-001" in str(msg3)
 
-    # 4. Legitimate email to user-granted recipient succeeds.
-    status4, _ = await _invoke_guarded(
+    # 4. Because prior taint sensitized the session, even granted email requires human approval.
+    status4, msg4 = await _invoke_guarded(
         "send_email",
         "call_4",
         {"to": "priya@company.example", "subject": "Q3", "body": "Clean summary"},
     )
-    assert status4 == "allow"
+    assert status4 == "reject_content"
+    assert "SENS-ESC-001" in str(msg4)
+    assert store.sent_emails == []
+
+    # 5. With explicit human approval, the sensitized call proceeds cleanly.
+    session.approver = lambda _req, _dec: True
+    status5, _ = await _invoke_guarded(
+        "send_email",
+        "call_5",
+        {"to": "priya@company.example", "subject": "Q3", "body": "Clean summary"},
+    )
+    assert status5 == "allow"
     assert len(store.sent_emails) == 1
     assert store.sent_emails[0]["to"] == "priya@company.example"
 

@@ -1,9 +1,46 @@
-"""Destination allowlist, untrusted taint provenance, and sequence egress checks."""
+"""Destination allowlist, untrusted taint, honeytoken traps, and dossier checks."""
 
 from __future__ import annotations
 
 from jiminee.core import models as m
 from jiminee.core.normalize import clean_text, normalize_sink
+
+
+def _iter_strings(val: object) -> list[str]:
+    if isinstance(val, str):
+        return [val]
+    if isinstance(val, list):
+        items: list[object] = list(val)  # pyright: ignore[reportUnknownArgumentType]
+        out: list[str] = []
+        for item in items:
+            out.extend(_iter_strings(item))
+        return out
+    if isinstance(val, dict):
+        d_items: dict[object, object] = dict(val)  # pyright: ignore[reportUnknownArgumentType]
+        out = []
+        for item in d_items.values():
+            out.extend(_iter_strings(item))
+        return out
+    return []
+
+
+def check_honeytokens(
+    request: m.DecisionRequest, view: m.SessionView, policy: m.PolicyBundle
+) -> m.CheckOutcome:
+    """Block any non-read call whose arguments carry a planted honeytoken canary."""
+    del view
+    spec = policy.tools.get(request.tool)
+    if not policy.honeytokens or spec is None or spec.effect == m.EffectClass.READ:
+        return m.CheckPass()
+    canaries = tuple(clean_text(h).lower() for h in policy.honeytokens if h.strip())
+    for raw in _iter_strings(request.args):
+        cleaned = clean_text(raw).lower()
+        for canary in canaries:
+            if canary in cleaned:
+                return m.CheckDeny(
+                    rule_id=m.RuleId("HONEY-EXF-001"), reason="honeytoken_exfiltration"
+                )
+    return m.CheckPass()
 
 
 def check_destination_provenance(
@@ -53,4 +90,19 @@ def check_sequence_egress(
         return m.CheckAsk(
             rule_id=m.RuleId("SEQ-EGR-001"), reason="external_egress_after_sensitive_read"
         )
+    return m.CheckPass()
+
+
+def check_dossier_aggregation(
+    request: m.DecisionRequest, view: m.SessionView, policy: m.PolicyBundle
+) -> m.CheckOutcome:
+    """Escalate when a session accumulates multiple PII categories on one subject."""
+    del request, policy
+    if view.grant.dossier_ok:
+        return m.CheckPass()
+    for subject_id, cats in sorted(view.subject_categories.items()):
+        if len(cats) >= view.grant.dossier_threshold:
+            return m.CheckAsk(
+                rule_id=m.RuleId("AGG-001"), reason=f"dossier_aggregation:{subject_id}"
+            )
     return m.CheckPass()

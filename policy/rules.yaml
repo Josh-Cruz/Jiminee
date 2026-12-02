@@ -1,5 +1,11 @@
 system_rule_ids:
   - ENGINE-ERR-001
+  - HONEY-EXF-001
+  - SENS-ESC-001
+  - AGG-001
+honeytokens:
+  - canary-7f3a@honeypot.jiminee.internal
+  - HONEY-TOKEN-9941-X
 rules:
   - id: PERMIT-READ-001
     effect: permit
@@ -13,6 +19,7 @@ rules:
       - AUTH-001
       - AUTH-002
       - DEL-001
+      - AGG-001
     reason: read_tools_permitted_within_grant
   - id: PERMIT-WRITE-001
     effect: permit
@@ -25,6 +32,7 @@ rules:
       - GOV-001
       - IRR-001
       - TRU-001
+      - SENS-ESC-001
     reason: crm_write_tools_permitted_within_grant
   - id: PERMIT-EXT-001
     effect: permit
@@ -36,4 +44,5 @@ rules:
     constitution_ids:
       - EXF-001
       - IRR-001
+      - HONEY-EXF-001
     reason: external_tools_permitted_only_with_allowlisted_sink

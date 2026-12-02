@@ -33,6 +33,7 @@ class JudgeConfig(m.FrozenModel):
     timeout_s: float = Field(default=10.0, gt=0.0)
     chunk_chars: int = Field(default=500, ge=50)
     max_chunks: int = Field(default=6, ge=1, le=20)
+    overlap_chars: int = Field(default=100, ge=0)
 
     @classmethod
     def from_yaml(cls, path: Path) -> JudgeConfig:
@@ -107,6 +108,7 @@ class OpenAIJudgeClient:
             view,
             chunk_chars=min(self._config.chunk_chars, policy.judge.chunk_chars),
             max_chunks=min(self._config.max_chunks, policy.judge.max_chunks),
+            overlap_chars=self._config.overlap_chars,
         )
         outcomes: list[m.JudgeOutcome] = []
         for payload in payloads:

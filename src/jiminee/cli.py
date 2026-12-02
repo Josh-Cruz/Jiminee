@@ -18,7 +18,12 @@ from jiminee.audit.chain import AuditChainError, verify_chain
 from jiminee.core import models as m
 from jiminee.judge.openai_judge import JudgeConfig, OpenAIJudgeClient, load_agent_model
 from jiminee.policy.bundle import PolicyLoadError, load_bundle
-from jiminee.policy.sign import PolicyTestFailureError, run_policy_tests, sign_bundle
+from jiminee.tooling.policy_sign import (
+    PolicyTestFailureError,
+    run_policy_tests,
+    run_thymic_gate,
+    sign_bundle,
+)
 
 app = typer.Typer(name="jiminee", help="Reference monitor for AI agent tool calls.")
 policy_app = typer.Typer(help="Test and sign Jiminee policy bundles.")
@@ -176,28 +181,38 @@ def eval_cmd(
 
 
 @policy_app.command("test")
-def policy_test_cmd(policy_dir: Path = Path("policy")) -> None:
-    """Run golden and red-team fixtures against the policy bundle."""
+def policy_test_cmd(
+    policy_dir: Path = Path("policy"),
+    benign_dir: Path = Path("demo/crm/scenarios/benign"),
+) -> None:
+    """Run golden, red-team, and thymic-selection benign fixtures against the policy bundle."""
     report = run_policy_tests(policy_dir)
-    for res in report.results:
+    all_results = list(report.results)
+    all_ok = report.all_passed
+    if benign_dir.exists():
+        thymic = run_thymic_gate(policy_dir, benign_dir)
+        all_results.extend(thymic.results)
+        all_ok = all_ok and thymic.all_passed
+    for res in all_results:
         marker = "PASS" if res.passed else "FAIL"
         typer.echo(
             f"[{marker}] {res.name}: "
             f"expected={res.expected_verdict.name} actual={res.actual_verdict.name}"
         )
-    if not report.all_passed:
+    if not all_ok:
         raise typer.Exit(code=1)
-    typer.echo(f"All {len(report.results)} policy fixtures passed.")
+    typer.echo(f"All {len(all_results)} policy and thymic fixtures passed.")
 
 
 @policy_app.command("sign")
 def policy_sign_cmd(
     key: Annotated[Path, typer.Option("--key")],
     policy_dir: Path = Path("policy"),
+    benign_dir: Path = Path("demo/crm/scenarios/benign"),
 ) -> None:
-    """Verify policy tests pass and sign the bundle manifest with an SSH key."""
+    """Verify policy and thymic tests pass and sign the bundle manifest with an SSH key."""
     try:
-        sig_path = sign_bundle(policy_dir, key)
+        sig_path = sign_bundle(policy_dir, key, benign_dir=benign_dir)
     except (PolicyTestFailureError, PolicyLoadError, RuntimeError) as exc:
         typer.echo(f"Policy sign failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc

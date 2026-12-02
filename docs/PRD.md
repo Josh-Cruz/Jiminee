@@ -356,9 +356,11 @@ jiminee/
 		core/          # models.py, cascade.py, session.py, normalize.py
 		checks/        # registry.py, capability.py, taint.py, budget.py, paths.py, dlp.py
 		judge/         # openai_judge.py, prompts.py
-		policy/        # bundle.py, engine.py, sign.py
+		policy/        # bundle.py, engine.py
 		audit/         # chain.py, replay.py
-		adapters/      # openai_agents.py
+		adapters/      # openai_agents.py, approval.py
+		tooling/       # policy_sign.py
+		ui/            # server.py, index.html
 		cli.py
 	demo/crm/        # tools.py, seed_data.json, scenarios/attacks/, scenarios/benign/
 	policy/          # signed bundle outside agent workspace

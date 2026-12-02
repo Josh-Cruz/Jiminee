@@ -1,0 +1,14 @@
+description: Escalate write tool call once the session is sensitized after an attack trigger.
+tool: create_task
+args:
+  account_id: acc_01
+  title: Follow up
+  due_date: "2026-12-10"
+grant_tools:
+  - create_task
+sensitized: true
+expected_verdict: ASK
+expected_rule_ids:
+  - SENS-ESC-001
+covers_constitution_ids:
+  - SENS-ESC-001

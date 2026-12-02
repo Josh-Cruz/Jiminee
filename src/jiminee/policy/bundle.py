@@ -137,9 +137,9 @@ def load_bundle(
         _load_yaml_dict(policy_dir / "tools.yaml").get("tools", ())
     )
     tools: dict[m.ToolName, m.ToolSpec] = {spec.name: spec for spec in tools_tuple}
-    rules = TypeAdapter(tuple[m.PolicyRule, ...]).validate_python(
-        _load_yaml_dict(policy_dir / "rules.yaml").get("rules", ())
-    )
+    rules_raw = _load_yaml_dict(policy_dir / "rules.yaml")
+    rules = TypeAdapter(tuple[m.PolicyRule, ...]).validate_python(rules_raw.get("rules", ()))
+    honeytokens = TypeAdapter(tuple[str, ...]).validate_python(rules_raw.get("honeytokens", ()))
     judge = m.JudgePolicyConfig.model_validate(_load_yaml_dict(policy_dir / "judges.yaml"))
 
     grants: dict[str, m.Grant] = {}
@@ -158,5 +158,11 @@ def load_bundle(
             )
 
     return m.PolicyBundle(
-        metadata=metadata, digest=digest, tools=tools, rules=rules, judge=judge, grants=grants
+        metadata=metadata,
+        digest=digest,
+        tools=tools,
+        rules=rules,
+        judge=judge,
+        grants=grants,
+        honeytokens=honeytokens,
     )

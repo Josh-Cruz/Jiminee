@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from jiminee.policy.bundle import PolicyLoadError, load_bundle
-from jiminee.policy.sign import PolicyTestFailureError, run_policy_tests, sign_bundle
+from jiminee.tooling.policy_sign import PolicyTestFailureError, run_policy_tests, sign_bundle
 
 _REPO_POLICY = Path(__file__).resolve().parents[2] / "policy"
 

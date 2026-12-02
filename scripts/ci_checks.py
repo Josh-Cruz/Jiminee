@@ -11,7 +11,7 @@ import yaml
 
 TRUSTED_CORE_DIRS = ("core", "checks", "policy", "audit")
 TRUSTED_CORE_LINE_BUDGET = 1500
-NORMATIVE_PATTERN = re.compile(r"\b(never|must not|cannot|may not|always|must)\b", re.I)
+NORMATIVE_PATTERN = re.compile(r"\b(never|must not|do not|cannot|may not|always|must)\b", re.I)
 RULE_ID_PATTERN = re.compile(r"\b([A-Z]+(?:-[A-Z]+)*-\d{3})\b")
 RULE_CALL_PATTERN = re.compile(r'RuleId\(\s*["\']([A-Z]+(?:-[A-Z]+)*-\d{3})["\']\s*\)')
 
@@ -180,6 +180,14 @@ def run_all_checks(repo_root: Path) -> list[str]:
         errors.extend(check_schema_drift(schema_path))
     if (policy_dir / "constitution.md").exists():
         errors.extend(check_rule_bindings(src_root, policy_dir))
+    benign_dir = repo_root / "demo" / "crm" / "scenarios" / "benign"
+    if (policy_dir / "constitution.md").exists() and benign_dir.exists():
+        from jiminee.tooling.policy_sign import run_thymic_gate
+
+        thymic = run_thymic_gate(policy_dir, benign_dir)
+        for res in thymic.results:
+            if not res.passed:
+                errors.append(f"Thymic gate false block on {res.name}: {res.detail}")
     return errors
 
 
