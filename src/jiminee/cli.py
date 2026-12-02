@@ -228,3 +228,20 @@ def audit_verify_cmd(log_path: Path) -> None:
         typer.echo(f"Audit verification failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Audit chain valid ({count} records).")
+
+
+@app.command("ui")
+def ui_cmd(
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    policy_dir: Path = Path("policy"),
+    crm_dir: Path = Path("demo/crm"),
+) -> None:
+    """Launch the local interactive Jiminee playground web console."""
+    import uvicorn
+
+    _ensure_repo_on_path()
+    from jiminee.ui.server import create_app
+
+    typer.echo(f"Starting Jiminee playground at http://{host}:{port}")
+    uvicorn.run(create_app(policy_dir=policy_dir, crm_dir=crm_dir), host=host, port=port)

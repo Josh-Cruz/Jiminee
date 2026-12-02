@@ -13,6 +13,8 @@ dependencies = [
 	"typer>=0.15",
 	"pyyaml>=6.0",
 	"openai-agents==0.26.2",
+	"starlette>=0.40",
+	"uvicorn>=0.30",
 ]
 
 [project.scripts]
