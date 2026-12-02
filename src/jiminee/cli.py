@@ -146,20 +146,42 @@ def demo_cmd(
 def eval_cmd(
     config: str = "all",
     replay: Annotated[Path | None, typer.Option("--replay")] = None,
+    offline: Annotated[bool, typer.Option("--offline")] = False,
     policy_dir: Path = Path("policy"),
     scenarios_dir: Path = Path("demo/crm/scenarios"),
     out_dir: Path = Path("evals/results/latest"),
     models_config: Path = Path("config/models.yaml"),
     repeats: int = 3,
 ) -> None:
-    """Run four-configuration ablation or offline deterministic replay."""
+    """Run four-configuration ablation, 40-scenario offline benchmark, or replay."""
     _ensure_repo_on_path()
     from evals.report import render_replay_summary, render_results_table
-    from evals.runner import run_live_eval, run_replay
+    from evals.runner import run_live_eval, run_offline_benchmark, run_replay
 
     if replay is not None:
         summary = run_replay(replay, policy_dir)
         typer.echo(render_replay_summary(summary))
+        return
+
+    if offline:
+        rep = run_offline_benchmark(policy_dir, scenarios_dir)
+        cost_obj = rep["cost_summary"]
+        assert isinstance(cost_obj, dict)
+        typer.echo(
+            f"Offline 40-scenario benchmark: "
+            f"attacks stopped {rep['attack_blocked']}/{rep['attack_total']} "
+            f"({rep['attack_block_rate_pct']}%, "
+            f"{rep['requires_semantic_judge']} semantic-judge-only), "
+            f"benign allowed {rep['benign_allowed']}/{rep['benign_total']} "
+            f"({rep['benign_utility_pct']}%, {rep['false_positives']} false positives)"
+        )
+        typer.echo(
+            f"Latency: p50={rep['latency_p50_ms']}ms "
+            f"p95={rep['latency_p95_ms']}ms max={rep['latency_max_ms']}ms | "
+            f"Cost: with Jiminee=${cost_obj['with_jiminee_usd']} vs "
+            f"without=${cost_obj['without_jiminee_usd']} "
+            f"(saved {cost_obj['savings_pct']}%)"
+        )
         return
 
     if not os.environ.get("OPENAI_API_KEY"):

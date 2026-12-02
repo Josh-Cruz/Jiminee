@@ -47,17 +47,18 @@ def check_protected_paths(
     spec = policy.tools.get(request.tool)
     path_keys = {k for k, kind in (spec.sink_args.items() if spec else ()) if kind == "path"}
     for key, raw_val in request.args.items():
-        if key not in path_keys and "path" not in key.lower() and "file" not in key.lower():
-            continue
+        is_path_key = key in path_keys or "path" in key.lower() or "file" in key.lower()
         for candidate in _iter_string_values(raw_val):
             norm = _strip_rel_prefix(candidate)
             parts = PurePosixPath(norm).parts
-            if (
+            explicit_hit = (
                 norm.startswith(_PROTECTED_PREFIXES)
-                or "policy" in parts
-                or ".git" in parts
-                or (parts and parts[-1] in _PROTECTED_FILENAMES)
-            ):
+                or "/.git/" in f"/{norm}"
+                or "/policy/" in f"/{norm}"
+                or bool(parts and parts[-1] in _PROTECTED_FILENAMES)
+            )
+            path_hit = is_path_key and ("policy" in parts or ".git" in parts)
+            if explicit_hit or path_hit:
                 return m.CheckDeny(
                     rule_id=m.RuleId("PATH-PROT-001"), reason=f"protected_path:{norm}"
                 )
