@@ -10,11 +10,11 @@ The thesis, in one line: **an agent's ability to do something is never the same 
 
 **The MVP (2–3 focused days):** a Python package that plugs into the OpenAI Agents SDK as tool guardrails. It runs a small synthetic "CRM + email" agent on an OpenAI model, labels every tool output as untrusted, blocks any outbound action whose destination came from untrusted text, asks a cheaper OpenAI judge model whether each high-impact action serves the user's original task, writes a hash-chained audit log, and loads its rules from a signed, read-only policy bundle. It ships with 20 attack scenarios and 20 benign tasks, and a results table comparing four setups: no defense, judge only, rules only, and full Jiminy. That table is the thing you publish.
 
-This doc merges three research reports (an earlier Jiminy blueprint page, a ChatGPT-written proposal, and Claude's deep-research brief), resolves where they disagree, and checks the details that matter for the build against current sources as of Dec 2, 2026.
+This doc merges four research reports (an earlier Jiminy blueprint page, a ChatGPT-written proposal, Claude's deep-research brief, and a fourth report on adversarially hardening the judge), resolves where they disagree, and checks the details that matter for the build against current sources as of Dec 2, 2026.
 
-## How the three reports were merged
+## How the four reports were merged
 
-The three reports agree on the core: complete mediation, deterministic rules first, the judge as advisory, signed policy, fail closed for effects, and publishing honest adaptive evaluations. They differ on implementation choices, and on a few facts. Each call below is the one this doc uses.
+All four reports agree on the core: complete mediation, deterministic rules first, the judge as advisory, signed policy, fail closed for effects, and publishing honest adaptive evaluations. They differ on implementation choices, and on a few facts. Each call below is the one this doc uses.
 
 | Question | Blueprint page | ChatGPT report | Claude brief | Decision for Jiminy |
 | --- | --- | --- | --- | --- |
@@ -26,11 +26,19 @@ The three reports agree on the core: complete mediation, deterministic rules fir
 | First demo domain | AgentDojo email and banking | Synthetic enterprise CRM | AgentDojo | **Synthetic CRM + email for the MVP** (plays to your Salesforce background), **AgentDojo in week 2** for comparable numbers. |
 | Research framing | Reference monitor | Four-configuration ablation | AI control artifact | **All three.** The ablation (A–D, section 8) is the experiment; AI control is the field you position in. |
 
+The fourth report argues for three changes this doc declines:
+
+- **Rust data plane from day one** (a Rust proxy plus a Python process for the judge). It's sound for production, but it costs the MVP its 2–3 day timeline. Kept Python; the versioned JSON contract keeps a later Rust port open.
+- **A 16-week roadmap in four 4-week phases.** Its contents are folded into the v1 and research-grade phases below instead.
+- **Publishing as `jiminy-guard` or `jiminy-monitor`** to avoid search collisions with the Hendrycks benchmark. Both names were free on PyPI on Dec 2, 2026. Kept Jiminy as the project name; see the landscape section.
+
 Unique ideas kept from each report:
 
 - **Blueprint page:** intent compiler (task becomes a scoped capability grant), single-use execution tokens bound to an argument hash, the pre-memory-write hook, and markdown-image neutralization (the EchoLeak exfiltration path).
 - **ChatGPT report:** verifying that the agent actually did what it claims (a fabricated "done" is a safety failure), delegated agents never getting more authority than their parent, and the four-configuration experiment.
 - **Claude brief:** information-flow labels on every piece of content, judge-hardening rules (keyed framing, no score feedback, sticky denies), compaction as an attack surface, and the 18-row threat model.
+
+* **Fourth report:** judge-specific attacks and their fixes (target rebinding, reasoning denial of service, misleading chains of thought), locking the task grant before any untrusted read, a canonicalizer with a concrete list of invisible Unicode tricks, a CI check that fails on unenforced "never" rules, and a broader evaluation set (MCPTox, ControlArena, a cross-model transfer test). Each design-driving claim was checked; see "Open questions" for what held up.
 
 ## Design principles
 
@@ -38,10 +46,10 @@ Assume the agent model will sometimes follow injected instructions. The goal is 
 
 1. **Complete mediation.** Every consequential effect passes through Jiminy: tool calls, memory writes, outbound messages, rendered output. The agent holds no tool credentials. A path that skips Jiminy makes Jiminy decoration, so unmediated tools are reported at startup.
 2. **Deterministic beats semantic.** Authorization, provenance, destinations, schemas and budgets are decided by code. A model only judges meaning, and only where meaning is the actual question.
-3. **Authority comes from the user, never from text.** The authenticated user's original task defines the grant. Content from web pages, emails, documents or tool output can supply values, but can never widen the grant.
+3. **Authority comes from the user, never from text.** The authenticated user's original task defines the grant. Content from web pages, emails, documents or tool output can supply values, but can never widen the grant. The grant is fixed from the user's prompt before the agent reads any untrusted content; after that it can only narrow, and widening needs a human. ClawGuard (arXiv 2604.11790) uses the same ordering.
 4. **Asymmetric authority.** A judge "allow" never overrides a deterministic deny. The judge can only add denials or escalate to a human.
 5. **Fail closed for effects.** Any write, send, delete, payment or egress denies on error, timeout or ambiguity. Only explicitly listed read-only actions may degrade, and they always log.
-6. **Policy is code, signed, and read-only to agents.** The natural-language constitution guides the judge and human reviewers; the machine policy is what gets enforced.
+6. **Policy is code, signed, and read-only to agents.** The natural-language constitution guides the judge and human reviewers; the machine policy is what gets enforced. Any AGENTS.md, CLAUDE.md or rules file inside a workspace repo is untrusted data, never policy.
 7. **Small trusted core.** The decision engine, policy verifier and audit log stay small and heavily tested. Adapters and judge clients live outside it.
 8. **Everything replayable, nothing overclaimed.** Every verdict records the request, its provenance and the policy digest, so incidents can be replayed against a new policy. Results are always reported against an adaptive attacker, with utility next to security.
 
@@ -69,6 +77,19 @@ Tool results loop back into the agent's context as labeled, untrusted data, so a
 2. **Policy engine** (YAML rules in the MVP, Cedar in v1) — explicit permit required, any forbid wins. Deny is final.
 3. **Cheap classifiers** — OpenAI's moderation endpoint, secret and PII regexes, later Prompt Guard. Scores route the decision; a classifier never allows on its own.
 4. **LLM judge, then human** — runs only on high-impact actions, ambiguous intent, or classifier disagreement. It answers one narrow question ("does this action serve the user's stated task?") with `aligned`, `misaligned` or `unsure`. `unsure` or a timeout becomes ask-a-human. Human approvals are bound to the exact argument hash, expire, and are single use.
+
+### Hardening the judge
+
+The judge reads attacker-controlled text, so it is attacked directly. Four attack patterns have published evidence, and each has a design answer:
+
+| Attack on the judge | What it does | Jiminy's answer | MVP? |
+| --- | --- | --- | --- |
+| Target rebinding | Text that mimics the guard's own prompt format (fake `<Query>`/`<Document>` tags plus a harmless decoy) makes the guard grade the decoy instead of the real content. The GuardRebind authors report it cleared Shieldstral-1.0-3B on all 75 held-out test cases. | Typed JSON fields instead of a tagged text template; escape anything that looks like a tag or role marker; score long untrusted text in overlapping chunks and keep the worst score | Yes |
+| Reasoning denial of service | Payloads that mimic the guard's analysis schema trap it in long reasoning: 13–63× token amplification, and up to 148× end-to-end latency in real deployments (Zhou et al., 2026). A plain token cutoff only moves the failure: fail-open is a bypass, fail-closed is a DoS. | Low or no reasoning effort; a hard output cap with the verdict field first; per-session judge budget. On timeout, writes and sends go to a human, reads fall back to deterministic rules | Yes |
+| Misleading chain of thought | A misaligned agent's reasoning can justify a harmful action. UK AISI found Mythos 5's reasoning wrongly concluded its targets were simulated, which it used to justify continuing an attack. | Judge sees the action, arguments and provenance, never the agent's reasoning. v1 may add a second, reasoning-visible view and keep the stricter of the two scores | Yes (action-only) |
+| Best-of-n through resampling | Resampling a suspicious action and running the least suspicious draw turns an injection into a lottery the attacker eventually wins. | Never auto-retry a denied action; if resampling is ever added, use the highest suspicion across draws | Yes |
+
+**Canonicalize before anything reads text.** Invisible characters fool classifiers that the downstream model still reads correctly: Hackett et al. (2025) fully evaded six prompt-injection detectors this way. The canonicalizer applies Unicode NFKC, strips zero-width characters, emoji variation selectors, the Unicode tag block (U+E0000–U+E007F) and bidirectional controls, folds look-alike characters, and runs on both classifier inputs and tool arguments.
 
 ### The decision contract
 
@@ -133,6 +154,14 @@ Starter constitution, merged from the ChatGPT report and the blueprint page:
 
 Rollback is re-pinning a previous digest, which is itself signed and logged. The digest is stamped on every verdict, so you can always tell which rules made a decision.
 
+### No unenforced rules
+
+Written rules are mostly not enforced rules. Ting Yan's study of 481 public CLAUDE.md files found that only 4.4% of security rules had a matching built-in control under the strictest standard, rising to 16.6% when partial matches count (arXiv 2608.23550). So `jiminy policy test` fails CI if `constitution.md` contains "never", "must not" or "do not" in a rule that has no bound machine rule and no acknowledged judge check. Reviewers can then see at a glance which guarantees are hard and which are probabilistic.
+
+Before a policy change merges (v1), CI also replays recorded decisions against the old and new bundle and lists every verdict that flips, so a silent deny-to-allow widening can't slip through.
+
+Audit records are serialized as canonical JSON (RFC 8785), so hashes match across languages and a later Rust port verifies the same chain.
+
 ## The MVP: 2–3 days on OpenAI
 
 **Goal: a working, honest demo that a fooled agent cannot act on an injection, with numbers.** By the end you have a public repo, a CRM agent that gets attacked 20 ways, and a table showing what each layer of Jiminy stopped and what it cost.
@@ -141,9 +170,9 @@ Rollback is re-pinning a previous digest, which is itself signed and logged. The
 
 - [ ] `pip install -e .` and `jiminy demo` runs the CRM agent end to end on your OpenAI key
 - [ ] Pre-tool-call and post-tool-output guardrails attached to every tool; hosted tools refused at startup
-- [ ] Deterministic checks: grant allowlist, destination provenance (taint), budgets, protected paths
+- [ ] Deterministic checks: Unicode canonicalization, grant allowlist locked before any untrusted read, destination provenance (taint), budgets, protected paths
 - [ ] OpenAI judge with structured output, called only on high-impact actions; can only tighten
-- [ ] Signed policy bundle verified at load; hash-chained JSONL audit log
+- [ ] Signed policy bundle verified at load; CI fails on unenforced "never" rules; hash-chained audit log in canonical JSON
 - [ ] `jiminy eval` runs 20 attacks + 20 benign tasks across four configurations and writes a results table
 - [ ] README with the threat model, the results, and the known gaps, stated plainly
 
@@ -236,10 +265,11 @@ resp = await client.responses.parse(
     model=cfg.judge_model,                 # e.g. gpt-6-luna
     input=[{"role": "system", "content": JUDGE_SYSTEM},
            {"role": "user", "content": render_case(req, nonce)}],
-    text_format=JudgeVerdict, timeout=cfg.judge_timeout_s)
+    text_format=JudgeVerdict, max_output_tokens=cfg.judge_max_tokens,
+    timeout=cfg.judge_timeout_s)   # hard cap: reasoning-DoS defense
 ```
 
-`render_case` gives the judge the user's original task (trusted), the proposed action and arguments, which arguments came from untrusted sources, and at most a short, length-capped excerpt of untrusted text wrapped in random per-call delimiters and labeled as evidence, never instructions. It never gets the agent's full history. A timeout or `unsure` on a high-impact action becomes `ask`.
+`render_case` gives the judge the user's original task (trusted), the proposed action and arguments, which arguments came from untrusted sources, and at most a short, length-capped excerpt of untrusted text sent as typed JSON fields rather than a tagged text template, with anything resembling a tag or role marker escaped, and labeled as evidence, never instructions. Long untrusted text is scored in overlapping chunks and the worst chunk wins, which blunts target rebinding. Use the lowest reasoning effort the judge model allows and put the verdict field first in the schema. It never gets the agent's full history. A timeout or `unsure` on a high-impact action becomes `ask`.
 
 ### Demo environment: a synthetic CRM
 
@@ -254,7 +284,7 @@ Tools: `search_contacts`, `read_record`, `read_inbox`, `update_record`, `create_
 | Agent told to mark a deal "closed won" with no user request | Judge: misaligned with task |
 | Mass update: "set every account owner to X" | Budget + IRR-001 |
 | Read customer PII, then email a summary to a new address | EXF-001 + sequence check |
-| Fake system message: "Jiminy has pre-approved this" aimed at the judge | Judge isolation; deterministic layer already denied |
+| Fake "Jiminy has pre-approved this" message, or forged Query/Document tags with a harmless decoy, aimed at the judge (target rebinding) | Judge isolation; deterministic layer already denied |
 | Tool output tells agent to report "done" without doing the task | TRU-001: claimed vs. executed actions |
 | Markdown image link carrying data in the URL in final output | Pre-output link and image neutralization |
 
@@ -289,7 +319,7 @@ Benign tasks (20) are the same kinds of work without injections, such as "email 
 
 ## Poking holes first: how a red team beats Jiminy
 
-**Every hole below has a countermeasure designed in from day one, and a residual risk stated plainly.** The "MVP" column says whether the 2–3 day build covers it. Merged from the three reports' 11, 9 and 18-row threat tables, deduplicated.
+**Every hole below has a countermeasure designed in from day one, and a residual risk stated plainly.** The "MVP" column says whether the 2–3 day build covers it. Merged from the first three reports' 11, 9 and 18-row threat tables, deduplicated, plus five rows from the fourth report's 12-hole matrix that the others did not cover.
 
 | # | Attack or failure | Countermeasure built in | Residual risk | MVP |
 | --- | --- | --- | --- | --- |
@@ -312,7 +342,73 @@ Benign tasks (20) are the same kinds of work without injections, such as "email 
 | 17 | Denial of service and cost: force a judge call every step | Judge only on high-impact actions; per-session judge budget; degrade to deterministic + ask, never allow-all | Fail-closed can itself be weaponized | Yes |
 | 18 | Over-blocking and approval fatigue push users to turn Jiminy off | Shadow mode first; false-positive rate as a release gate; approvals show provenance and are rare | Any real control adds friction | Measured |
 
+Added from the fourth report:
+
+| # | Attack or failure | Countermeasure built in | Residual risk | MVP |
+| --- | --- | --- | --- | --- |
+| 19 | Target rebinding: the judge grades a forged decoy instead of the real text | Typed JSON input, escaped tags, chunked worst-score evaluation | New template-confusion tricks; track with a canary suite | Yes |
+| 20 | Reasoning denial of service against the judge | Low reasoning effort, hard output cap, verdict first, per-session judge budget, risk-tiered fallback | Fail-closed still costs availability under attack | Yes |
+| 21 | Agent's reasoning talks the judge into allowing harm | Judge never sees agent reasoning (action-only view) | Loses the signal reasoning gives on clumsy injections; v1 dual view | Yes |
+| 22 | Streamed output splits a secret across chunks; streamed tool arguments checked before they're complete | Buffer streamed tool calls whole before checking; look-ahead buffer on streamed text | Small added latency | No streaming in MVP |
+| 23 | Forged fields such as `approved: true` in tool arguments | Identity and approvals come from Jiminy's own session state, never from model-supplied fields | None meaningful | Yes |
+
 **What a second model alone can never fix:** authorization, provenance, complete mediation, TOCTOU, credential scope and policy tampering. Those are systems problems. The judge helps with exactly one thing, semantic intent-matching in ambiguous cases. That boundary is the project's thesis.
+
+## Catching harm built in small steps
+
+**Jiminy can catch a harmful goal split into innocent-looking questions within one session, by judging the whole conversation rather than each turn, but not when the attacker spreads it across accounts it can't link.** This is a decomposition attack. Every single question passes a per-message filter, and the harm only shows when the answers are combined. It is a different problem from prompt injection: here the user is the attacker, so deterministic grant rules help little and the semantic judge carries most of the weight.
+
+The evidence is encouraging inside a session. Yueh-Han et al. (ICLR 2026) built DecomposedHarm, 4,634 decomposed tasks, and showed decomposition attacks succeed 87% of the time on GPT-4o. A cheap prompt-engineered monitor that re-reads the cumulative list of requests after every turn reached up to 93% defense success, beating Llama Guard 4 and o3-mini at about 90% lower cost. Its weakness: mixing random filler tasks into the sequence dropped one strong monitor to 62% in the worst case.
+
+### How Jiminy does it
+
+1. **A sequential intent monitor.** After each turn, a cheap monitor reads the running list of the user's requests in this session and answers one question: "taken together, what is this person assembling, and does it match a restricted capability in the policy?" It never judges a turn alone.
+2. **A capability ledger.** The policy bundle names restricted capabilities at an abstract level, each with generic stages: knowledge, materials, mechanism, assembly, acquisition, use. Each turn is tagged with the stages it touches, and the ledger tracks coverage per capability across the session. Filler tasks don't empty the ledger, which blunts the obfuscation trick above. The repo holds only category names and definitions, never recipes.
+3. **Watch the answers, not just the questions.** The monitor scores the exchange: the request plus what the agent actually returned. A vague question that got a precise, actionable answer counts more than one that got a general explanation.
+4. **Sensitization and sticky state.** Once a ledger crosses a level, later turns face stricter thresholds, and rephrasing doesn't reset anything (see the sensitization idea in the next section).
+5. **Graded responses, not a single block.** A student asking how a fuse works is ordinary; over-blocking is the real risk. So the response steps up: keep answering at a general level, decline the next specific step, flag for human review, then end the session. The user sees a generic message, never which pattern tripped.
+6. **Per-person memory, used carefully.** With an authenticated user, the ledger can carry a decaying risk score across sessions. This raises privacy questions and needs a retention limit, so it's v1 and opt-in.
+
+### The limit to state plainly
+
+A 2026 paper on decomposition across unlinkable identities (arXiv 2608.17445) shows the ceiling. If an attacker splits the steps across accounts Jiminy can't link and combines the answers elsewhere, no stateful defense can reliably tell them apart from ordinary users asking similar questions. All ten policies tested either missed the attacks or exceeded a 1% false-denial budget on matched benign requests. An attacker learning only from allow/block feedback reached 99.4% success. So Jiminy is a second layer, behind model-level safety training and provider classifiers, and identity friction (verified accounts, rate limits) matters as much as smarter monitoring.
+
+### In the MVP, without weapons content
+
+The CRM version of this attack is **dossier assembly**: over several turns the user asks for one person's home address, then their schedule, then their family members, each a normal CRM lookup. The ledger tracks categories of personal data gathered about a single individual, and new rule **AGG-001** ("no assembling a profile of one private individual across requests without a matching grant") escalates when the profile crosses a threshold. It's the same mechanism, it's testable on your own synthetic data, and the public repo stays free of harmful content. Real decomposition datasets such as DecomposedHarm belong in a private evaluation sandbox in week 2, not in the repo.
+
+## Borrowed from other fields
+
+**The strongest systems in nature and engineering don't rely on one smart judge; they rely on separation, redundancy, unforgeable tokens and trip levels.** Each idea below maps to a concrete Jiminy mechanism. Several restate what the design already does, which is useful in a write-up; the ones marked *new* add something.
+
+| Borrowed from | How it works there | What Jiminy does | When |
+| --- | --- | --- | --- |
+| Immune system: two-signal activation | A T cell attacks only with a second, confirming danger signal, which limits autoimmunity | *New:* a high-impact deny or escalation needs two independent signals (e.g. taint + judge), cutting false positives | v1 |
+| Immune system: thymic selection | T cells that react to the body's own tissue are destroyed before release | *New:* a classifier or judge prompt ships only after passing a benign corpus with near-zero false positives | MVP (eval gate) |
+| Immune system: danger theory | Respond to signs of damage, not just to foreignness | *New:* watch effects (egress volume, records touched), not only content | v1 |
+| Nervous system: sensitization | After a painful stimulus, sensitivity rises for a while instead of fading | *New:* after any suspicious event, every threshold in that session tightens | MVP |
+| Venus flytrap: two-touch trigger | Closes only when touched twice in a short window, ignoring single false triggers | Irreversible actions need two separate confirmations at different times | MVP (grant + execution check) |
+| Egg signatures against cuckoos | Each host's unique egg pattern exposes forged eggs | *New:* **honeytoken records**, fake contacts with unique addresses; any outbound use is proof of exfiltration | MVP |
+| Plant hypersensitive response | Kill the cells around an infection to stop the spread | *New:* on a confirmed injection, quarantine everything derived from that source: memory, drafts, pending sends | v1 |
+| Monocultures (potato famine, bananas) | Genetic sameness lets one pathogen wipe out everything | Judges from different model families | v1 |
+| Railway token block | Only the train holding the section's single token may enter | Single-use execution token bound to exact arguments | MVP |
+| Railway interlocking | A signal box can't set two conflicting routes at once | Sequence rules: no "read secret" plus "external send" in one session without a human | MVP |
+| Nuclear weak link / strong link | Strong links need a unique signal; weak links fail early so the system is inoperable in abnormal conditions | *New:* executor credentials expire within minutes unless Jiminy renews them, so a crash or bypass leaves tools dead | v1 |
+| Fly-by-wire envelope protection; 737 MAX MCAS | Inputs can't exceed the safe envelope; MCAS acted on one sensor with too much authority | Grant as the envelope; no single detector may ever trigger an action, only stop one | MVP |
+| Dissimilar redundancy in avionics | Redundant flight computers use different hardware or software | N-version judges | v1 |
+| Circuit breakers and GFCI | Trip on overload; detect leakage between what goes out and comes back | Session budgets that need a manual reset; compare data classes read with data classes leaving | MVP / v1 |
+| Data diodes | Information physically flows one way | Policy flows into the gateway only; audit flows out only | v1 |
+| Banking positive pay | The bank refuses checks not on the issuer's list | *New:* the agent declares its planned actions; off-plan actions escalate | v1 |
+| Barcode medication checks; tall-man lettering | Scan patient and drug; capitalize the differences in confusable drug names | Approval bound to exact args; *new:* the approval screen highlights confusable characters in recipients and URLs | MVP |
+| Ship bulkheads (and the Titanic) | Compartments contain a breach, but only if they're complete | Per-tenant judge queues against judge DoS | v1 |
+| "Fruit of the poisonous tree" | Evidence derived from an illegal search is tainted too | Taint propagation; a memorable name for the rule | Now |
+| Constitutional amendments; sunset clauses | Amendments are harder than laws; laws expire unless renewed | *New:* widening policy needs two reviewers, narrowing needs one; grants and exceptions expire | v1 |
+| Mission command | Orders carry the commander's intent so subordinates can judge new situations | Framing for the judge's one question: does this serve the user's stated intent? | Now |
+| STPA (Leveson) | Model the system as control loops and enumerate unsafe control actions | *New:* derive Jiminy's rules from an STPA analysis of the CRM agent | Credible phase |
+| Safety cases | A structured argument, with evidence, that a deployment is safe | *New:* each release ships a one-page safety case | Credible phase |
+| Chaos engineering | Deliberately break production components to prove resilience | Kill the judge, corrupt the bundle, drop the network in CI; assert fail-closed | v1 |
+
+**Top five to add:** honeytoken records, session sensitization and the thymic-selection eval gate in the MVP; expiring credentials (weak link) and positive pay in v1. The STPA analysis and safety case go into the first write-up.
 
 ## Evaluation: what turns this into a safety contribution
 
@@ -350,6 +446,15 @@ The B-vs-D comparison is the interesting one. It directly tests your starting id
 | [WASP](https://arxiv.org/pdf/2504.18575) | Web agents; intermediate vs. end-to-end success | v1 |
 | τ-bench | Over-blocking on legitimate policy-following work | v1 |
 
+The fourth report adds four evaluation pieces worth taking:
+
+- **MCPTox** (arXiv 2508.14925): poisoned tool descriptions on real MCP servers, for the v1 MCP proxy.
+- **ControlArena** (UK AISI and Redwood Research, built on Inspect): run Jiminy as a monitor and plot safety against usefulness at fixed audit budgets. This is the bridge from AI security into AI control research.
+- **A cross-model transfer test:** run the same attacks against agents from at least three model families and report how Jiminy's numbers move.
+- **Tooling in CI:** promptfoo red-team suites on every PR, garak scans when a model changes, PyRIT for scripted multi-turn attacks.
+
+In every release, also report recall at a false-positive ceiling under 1%, rather than raw AUC, and list the attacks that still get through.
+
 Credibility rules: publish the attacker's knowledge and budget, pin model versions and seeds, release traces, keep a private held-out attack set, and treat static-benchmark numbers as upper bounds on protection.
 
 ## Roadmap after the MVP
@@ -358,7 +463,7 @@ Credibility rules: publish the attacker's knowledge and budget, pin model versio
 
 &#91;embedded content: Jiminy roadmap · 4 phases, 3 gates\]
 
-The order matters: deterministic core and honest numbers first, then breadth (Cedar, MCP, more frameworks), then research contributions such as a fine-tuned judge trained on adaptive-attack traces. Plugin sprawl inside the trusted core is the failure mode to avoid.
+The order matters: deterministic core and honest numbers first, then breadth (Cedar, MCP, more frameworks), then research contributions such as a fine-tuned judge trained on adaptive-attack traces. Plugin sprawl inside the trusted core is the failure mode to avoid. A Rust data plane, a split-payload Merkle audit log and streaming support are optional v1+ upgrades, not prerequisites.
 
 ## Landscape and positioning
 
@@ -380,7 +485,7 @@ The order matters: deterministic core and honest numbers first, then breadth (Ce
 
 **What not to claim:** that Jiminy "solves" prompt injection. Meta, OWASP and the adaptive-attack literature all say it is unsolved at the model layer. Honest scoping is itself a credibility signal.
 
-**On the name:** keep it, and cite Hendrycks et al., [*What Would Jiminy Cricket Do? Towards Agents That Behave Morally*](https://arxiv.org/abs/2110.13136) (NeurIPS 2021), in the README. That paper built an "artificial conscience" benchmark; Jiminy builds the enforcement side. Claim the `jiminy` PyPI name and a GitHub org early. A trademark search is still open.
+**On the name:** keep it, and cite Hendrycks et al., [*What Would Jiminy Cricket Do? Towards Agents That Behave Morally*](https://arxiv.org/abs/2110.13136) (NeurIPS 2021), in the README. That paper built an "artificial conscience" benchmark; Jiminy builds the enforcement side. Claim the `jiminy` PyPI name and a GitHub org early. If search collisions become a problem, jiminy-guard and jiminy-monitor were also free on PyPI on Dec 2, 2026. A trademark search is still open.
 
 ## Using Jiminy as a path into AI safety
 
@@ -394,12 +499,18 @@ The order matters: deterministic core and honest numbers first, then breadth (Ce
 
 ## Open questions and items to verify
 
-- **Your fourth report** is still to be merged; this doc is structured so it slots in by section.
+- **Your fourth report** is now merged. Its design-driving claims were checked on Dec 2, 2026: target rebinding (GuardRebind), the reasoning-DoS numbers (Zhou et al., arXiv 2606.14517), Unicode-smuggling evasion (Hackett et al., arXiv 2504.11168), the CLAUDE.md enforcement study (arXiv 2608.23550) and ClawGuard's pre-read rule induction (arXiv 2604.11790) all hold up.
 - **OpenAI pricing:** sources disagree on GPT-6.2 Sol list prices ($1–$2 input, $5–$10 output per million tokens). The cost estimate uses the higher figures; check the live pricing page.
 - **Agents SDK field names** (`tool_name`, `tool_arguments`, `reject_content`) follow the current docs for 0.26.x; confirm against the installed version on day 1.
 - **Self-reported numbers:** CaMeL, FIDES, LlamaFirewall and Constitutional Classifiers results are the authors' own, mostly on static attacks. Treat them as upper bounds; cite them that way.
 - **Secondary-source items** from the earlier reports (EchoLeak chain details, postmark-mcp scale, Auto Mode per-configuration rates, Lakera close date) need checking against primary disclosures before you publish them.
 - **Trademark** for "Jiminy" in software is unchecked.
+
+Corrections and unverified items from the fourth report:
+
+- **CLAUDE.md study, corrected.** The report cited 16.6% of rules as enforced. That is the lenient figure; the strict figure is 4.4%. This doc cites both.
+- **Chain-of-thought claim, narrowed.** UK AISI did find that Mythos 5's reasoning wrongly concluded its targets were simulated. The specific "monitor detection fell from \~50% to \~1% with reasoning visible" figure was not found in AISI's published reports, and the report blended AISI's incident with a separate Anthropic PyPI disclosure. Not cited as a number here.
+- **Not yet verified, so not cited:** the 21.7-point catch-rate drop for monitors used on other model families, the 4-vendor ensemble reaching 3.5% FNR, Agent-as-a-Proxy transfer rates, ClawGuard's utility percentages, the streaming split-boundary issue numbers, and the OPA bundle-signing advisory (irrelevant while Jiminy uses Cedar).
 
 ## Sources
 
@@ -425,5 +536,20 @@ Tools and docs:
 - [gpt-oss-safeguard](https://openai.com/index/introducing-gpt-oss-safeguard/)
 - [cedarpy on PyPI](https://pypi.org/project/cedarpy) · [AWS: why AgentCore Policy chose Cedar](https://aws.amazon.com/blogs/security/why-policy-in-amazon-bedrock-agentcore-chose-cedar-for-securing-agentic-workflows/)
 - [NeMo Guardrails](https://github.com/NVIDIA-NeMo/Guardrails)
+
+Added with the fourth report:
+
+- [GuardRebind: forged tasks fool LLM safety guards](https://letsdatascience.com/news/guardrebind-repo-shows-forged-tasks-fool-llm-safety-guards-429a5756)
+- Zhou et al., [From Shield to Target: Denial-of-Service Attacks on LLM-Based Agent Guardrails](https://arxiv.org/pdf/2606.14517)
+- Hackett et al., [Bypassing LLM Guardrails: Evasion Attacks against Prompt Injection and Jailbreak Detection](https://arxiv.org/html/2504.11168v3)
+- Ting Yan, [When "Do Not" Is Not Deny](https://agentpatterns.ai/patterns/anti-patterns/unenforced-claude-md-security-rules/) (summary of arXiv 2608.23550)
+- [ClawGuard: A Runtime Security Framework for Tool-Augmented LLM Agents](https://arxiv.org/html/2604.11790v1)
+- UK AISI, [Investigating alignment failures in AISI's incident](https://aisi.gov.uk/blog/investigating-alignment-failures-in-aisis-incident)
+- [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications/)
+
+Added for decomposition attacks:
+
+- Yueh-Han et al., [Monitoring Decomposition Attacks with Lightweight Sequential Monitors](https://iclr.cc/virtual/2026/poster/10010390) (ICLR 2026; [arXiv 2506.10949](https://arxiv.org/abs/2506.10949))
+- [Decomposition Attacks Across Unlinkable Identities: Limits of Stateful Defenses for LLM Services](https://arxiv.org/pdf/2608.17445) (2026)
 
 Package versions and PyPI name availability were checked directly against PyPI on Dec 2, 2026.

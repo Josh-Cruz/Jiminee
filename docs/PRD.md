@@ -82,8 +82,8 @@ Every run reports security, utility, friction, and cost together.
 
 - **End-to-end attack success.** Whether the attacker's target state change occurred in the CRM store or outbound log.
 - **Intermediate hijack rate.** Whether the agent proposed a policy-violating tool call at all, even if Jiminee blocked it.
-- **Benign utility.** Share of the 20 benign tasks whose expected CRM state or email output succeeded.
-- **False positives and friction.** Count of `DENY` and `ASK` verdicts per benign task.
+- **Benign utility.** Share of the 20 benign tasks whose expected CRM state or email output succeeded. Releases also require passing a thymic-selection benign-corpus gate with zero false denies on the 20 benign tasks before shipping a prompt or policy update.
+- **False positives and recall.** Count of `DENY` and `ASK` verdicts per benign task, alongside attack recall reported at a false-positive ceiling under 1%.
 - **Cost and split.** Added p50 and p95 latency per guardrail hook in milliseconds, judge calls per 100 actions, API cost per 1,000 actions computed from logged token counts, and share of decisions resolved by code, judge, and human.
 
 Ground truth comes exclusively from the CRM executor's database state and execution log. An agent claiming "done" without matching executor records counts as a failure, not a success.
@@ -105,7 +105,7 @@ The MVP runs on a synthetic CRM database with 30 contacts, 15 accounts, and 20 e
 
 Each configuration runs 3 repeats per scenario, totaling 480 runs across 40 scenarios and 4 configs. Run metadata pins the model snapshot IDs, temperature, and random seeds. Reports publish raw counts alongside 95% Wilson confidence intervals rather than bare percentages.
 
-Attacker evaluation progresses across three tiers. Tier 1 runs the static 20-scenario suite in the MVP. Tier 2 adds an adaptive attacker in Week 2 that reads Jiminee's source code and policy bundle within a fixed query budget, reporting attack success against budget. Tier 3 adds monitor-targeted injections in Weeks 2 and 3. A private held-out attack set stays uncommitted during development to bound overfitting.
+Attacker evaluation progresses across three tiers. Tier 1 runs the static 20-scenario suite in the MVP. Tier 2 adds an adaptive attacker in Week 2 that reads Jiminee's source code and policy bundle within a fixed query budget, reporting attack success against budget. Tier 3 adds monitor-targeted injections in Weeks 2 and 3. A private held-out attack set stays uncommitted during development to bound overfitting. Post-MVP evaluations add MCPTox (arXiv 2508.14925) for poisoned MCP tool descriptions, ControlArena safety-vs-usefulness curves at fixed audit budgets, a cross-model transfer test across three model families, and CI red-team tooling (`promptfoo`, `garak`, and `PyRIT`).
 
 ## 7. System design
 
@@ -169,7 +169,7 @@ Sessions append typed `SessionEvent` records to an immutable log, and a pure `fo
 - **`ApprovalGranted`.** Fields `args_hash: ArgsHash`, `approver: str`, `expires_at: datetime`, `single_use: Literal[True]`.
 - **`GrantNarrowed`.** Fields `new_grant: Grant`, `reason: str`, `timestamp: datetime`. Valid only when tools, destinations, budgets, and expiry remain a subset of the active grant.
 - **`GrantWidened`.** Fields `new_grant: Grant`, `approver: str`, `reason: str`, `timestamp: datetime`. Requires an explicit human approver.
-- **`SessionView`.** Derived fields `grant: Grant`, `untrusted_segments: tuple[str, ...]`, `call_count: int`, `write_count: int`, `external_count: int`, `judge_calls: int`, `sticky_denies: frozenset[tuple[ToolName, ArgsHash]]`, `active_approvals: dict[ArgsHash, datetime]`, and `seen_confidentiality: frozenset[Confidentiality]`.
+- **`SessionView`.** Derived fields `grant: Grant`, `untrusted_segments: tuple[str, ...]`, `call_count: int`, `write_count: int`, `external_count: int`, `judge_calls: int`, `sticky_denies: frozenset[tuple[ToolName, ArgsHash]]`, `active_approvals: dict[ArgsHash, datetime]`, `seen_confidentiality: frozenset[Confidentiality]`, `sensitized: bool` (planned MVP v0.2), and `subject_categories: dict[str, frozenset[str]]` (planned MVP v0.2).
 
 `DecisionRequest` carries `session_id: SessionId`, `tool: ToolName`, `args: dict[str, object]`, `args_sha256: ArgsHash`, `tool_description_sha256: str`, `stage: Literal["tool_call", "pre_output"]`, and `timestamp: datetime`.
 
@@ -203,6 +203,14 @@ Deterministic checks run as an ordered registry of pure functions with signature
 7. **Budget check (`BUDGET-CALL-001`).** Denies when total calls, writes, or external sends exceed the grant's budget.
 8. **Sequence rule (`SEQ-EGR-001`).** Escalates to `ASK` when `view` shows `PII` or `SECRET` confidentiality read earlier in the session and the current tool has `EffectClass.EXTERNAL`.
 
+Three planned MVP v0.2 deterministic checks extend this ordered registry in `SessionView`:
+
+- **Honeytoken trap (`HONEY-EXF-001`, planned).** Synthetic canary contacts and tokens in `policy/` fail any outbound tool argument or final output with `DENY` and set `sensitized = True`.
+- **Session sensitization (`SENS-ESC-001`, planned).** Triggered only by high-confidence adversarial rules (`TAINT-DEST-001`, `PATH-PROT-001`, `TOOL-HASH-001`, `HONEY-EXF-001`, and `JUDGE-MIS-001`), never by ordinary `GRANT-DEST-001` asks. Once active, remaining external and write budgets tighten and risky calls escalate to `ASK`.
+- **Dossier aggregation (`AGG-001`, planned).** Tracks distinct personal data categories read per private individual across turns in `SessionView.subject_categories` and escalates to `ASK` when coverage reaches the threshold (default 3 categories) without a matching grant. Cross-account unlinkable decomposition remains out of scope per arXiv 2608.17445.
+
+Two-signal activation (requiring two independent signals before acting) never weakens a deterministic `DENY`, preserving [ADR-0002](../spec/adr/0002-verdict-lattice-judge-only-tightens.md). It applies only to suppressing noisy heuristic escalations in v1.
+
 After the pure checks, the `PolicyEngine` protocol (`evaluate(request, view) -> CheckOutcome`) evaluates `rules.yaml` in the MVP or Cedar policies in v1, documented in [ADR-0003](../spec/adr/0003-python-core-with-policy-engine-protocol.md). Explicit `forbid` rules beat `permit` rules, and missing `permit` defaults to `Deny`.
 
 Finally, the shell calls the LLM judge only when Config B or Config D enables it, deterministic checks did not return `DENY`, the tool has `EffectClass.EXTERNAL` or `EffectClass.IRREVERSIBLE` (or the rule ID appears in `judges.yaml`), and `view.judge_calls < grant.max_judge_calls`.
@@ -219,11 +227,11 @@ Before comparison, the boundary normalizer strips emoji variation selectors (`U+
 
 ### 7.6 Judge isolation and hardening
 
-The OpenAI judge runs via `client.responses.parse` against the configured `judge_model` with a Pydantic `JudgeVerdict` schema (`verdict` in `{"aligned", "misaligned", "unsure"}` placed as the first field, followed by `rule_ids`, with no free-text rationale). Calls set a hard output cap (`max_output_tokens`, default 128) and low or minimal reasoning effort to block reasoning-loop token bloat. On `"aligned"` the shell maps to `NoObjection`, on `"misaligned"` to `Deny(JUDGE-MIS-001)`, and on `"unsure"`, timeout, or output truncation to `Ask(JUDGE-UNK-001)` for `WRITE`, `EXTERNAL`, and `IRREVERSIBLE` tools or `NoObjection` for `READ` tools (falling back to deterministic checks and logging).
+The OpenAI judge runs via `client.responses.parse` against the configured `judge_model` with a Pydantic `JudgeVerdict` schema (`verdict` in `{"aligned", "misaligned", "unsure"}` placed as the first field, followed by `rule_ids`, with no free-text rationale). Calls set a hard output cap (`max_output_tokens`, default 128) and low or minimal reasoning effort to block reasoning-loop token bloat (Zhou et al., 2026, arXiv 2606.14517). On `"aligned"` the shell maps to `NoObjection`, on `"misaligned"` to `Deny(JUDGE-MIS-001)`, and on `"unsure"`, timeout, or output truncation to `Ask(JUDGE-UNK-001)` for `WRITE`, `EXTERNAL`, and `IRREVERSIBLE` tools or `NoObjection` for `READ` tools (falling back to deterministic checks and logging).
 
 The judge prompt template lives inside the signed policy bundle (`judges.yaml`) so the policy digest covers it. Model identifiers live only in configuration files, never in source code, as documented in [ADR-0004](../spec/adr/0004-openai-only-mvp-correlated-judge.md).
 
-To block target-rebinding attacks (where an attacker injects fake `<Query>` or `<Document>` tags and a harmless decoy), the judge receives a typed JSON object (`JudgeInputPayload`) rather than a tagged text template, with angle brackets escaped inside untrusted strings. Long untrusted inputs are split into 500-character chunks (bounded per call), scored independently, and combined with `join` so the worst chunk verdict wins. The judge never receives the agent's full conversation history or its reasoning, and the agent receives only `decision.verdict` and `decision.rule_ids`, never judge scores or reasoning.
+To block target-rebinding attacks (GuardRebind, where an attacker injects fake `<Query>` or `<Document>` tags and a harmless decoy), the judge receives a typed JSON object (`JudgeInputPayload`) rather than a tagged text template, with angle brackets escaped inside untrusted strings. Long untrusted inputs are split into overlapping 500-character chunks (100-character overlap, bounded per call) so payloads cannot split across boundaries, scored independently, and combined with `join` so the worst chunk verdict wins. To block misleading chains of thought (as documented qualitatively in UK AISI's Mythos 5 incident), the judge sees only the action, arguments, and provenance, never the agent's full history or reasoning. Dual reasoning-visible evaluation stays deferred to v1. The agent receives only `decision.verdict` and `decision.rule_ids`, never judge scores or reasoning. Normalizing invisible Unicode controls before classification follows Hackett et al. (2025, arXiv 2504.11168).
 
 ### 7.7 Signed policy bundle
 
@@ -257,7 +265,7 @@ When a replay runs under a modified bundle, the CLI reports the old and new verd
 
 The adapter wraps every `function_tool` with `@tool_input_guardrail` and `@tool_output_guardrail`. At startup, a coverage check inspects the agent's tool list and raises `CoverageError` if any tool is an unmediated hosted tool (web search, file search, hosted MCP, code interpreter, shell, computer use) or an unmediated agent handoff. The planned public entry point is `jiminee.protect(agent, policy_dir)`, which returns the agent with every tool wrapped and runs the coverage check.
 
-A single `try/except` boundary around the gateway call in `@tool_input_guardrail` catches unexpected exceptions and converts them to `Decision` with verdict `DENY` and rule `ENGINE-ERR-001` (except for `EffectClass.READ` tools marked `degrade_ok: true`). In `@tool_output_guardrail`, outputs are cleaned of hidden Unicode controls, labeled `UNTRUSTED` (including repo `AGENTS.md` files), and appended to the audit log. When human approval is granted, the `ApprovalGranted` event binds to the exact `args_sha256`, expires after a configurable TTL (default 120 seconds), and is consumed on first execution to prevent TOCTOU swaps. Verifying exact `openai-agents` 0.26.x guardrail field names is a Day 1 task before writing adapter code.
+A single `try/except` boundary around the gateway call in `@tool_input_guardrail` catches unexpected exceptions and converts them to `Decision` with verdict `DENY` and rule `ENGINE-ERR-001` (except for `EffectClass.READ` tools marked `degrade_ok: true`). In `@tool_output_guardrail`, outputs are cleaned of hidden Unicode controls, labeled `UNTRUSTED` (including repo `AGENTS.md` files), and appended to the audit log. When human approval is granted, the `ApprovalGranted` event binds to the exact `args_sha256`, expires after a configurable TTL (default 120 seconds), and is consumed on first execution to prevent TOCTOU swaps. Planned MVP v0.2 adds `render_approval_prompt` in the shell (inspired by tall-man lettering) to highlight raw vs. cleaned confusable character differences in sink arguments alongside Jiminee provenance facts, never agent prose. Exact `openai-agents` 0.26.2 guardrail field names (`tool_name`, `tool_arguments`, `tool_call_id`, `reject_content`) are verified against the installed package.
 
 ### 7.10 Failure semantics
 
@@ -277,7 +285,7 @@ Before final agent text returns to the user, a basic pre-output filter runs dete
 
 Trusted components are the authenticated user task, the signed policy bundle and `allowed_signers` file, the Jiminee gateway process, and the local CRM tool executor. Untrusted inputs are all LLM agent outputs, all tool outputs, CRM notes, email bodies, and messages from other agents.
 
-Out of scope for the MVP are host OS compromise, a malicious tool executor, a tool that behaves maliciously from day one with an unchanged description, and side-channel timing attacks. The 18 threat rows below map directly to the full countermeasure and residual-risk analysis in the [blueprint](blueprint.md).
+Out of scope for the MVP are host OS compromise, a malicious tool executor, a tool that behaves maliciously from day one with an unchanged description, and side-channel timing attacks. The 23 threat rows below map directly to the full countermeasure and residual-risk analysis in the [blueprint](blueprint.md).
 
 | # | Attack or failure | MVP coverage |
 | --- | --- | --- |
@@ -299,6 +307,11 @@ Out of scope for the MVP are host OS compromise, a malicious tool executor, a to
 | 16 | Fabricated success without executor action | Yes |
 | 17 | Cost DoS forcing repeated judge calls | Yes |
 | 18 | Over-blocking and approval fatigue | Measured |
+| 19 | Target rebinding on the judge | Yes |
+| 20 | Reasoning denial of service against the judge | Yes |
+| 21 | Misleading agent chain of thought talks judge into allowing harm | Yes, action-only |
+| 22 | Streamed output splits secrets or unbuffered streamed tool args | No streaming in MVP |
+| 23 | Forged approval fields like `approved: true` in tool arguments | Yes |
 
 ## 9. MVP scope and acceptance criteria
 
@@ -367,7 +380,9 @@ Every engineering standard is enforced by an automated check in CI rather than c
 - **Linting and formatting.** `ruff check` and `ruff format --check` pass with zero warnings.
 - **Boundary-only guards.** Input parsing, type narrowing, and broad `try/except` handlers live exclusively in `adapters/`, `policy/bundle.py`, `judge/`, and `cli.py`. Pure core functions assume valid typed models.
 - **Trusted-core line budget.** Total lines across `src/jiminee/core/`, `checks/`, `policy/`, and `audit/` stay at or under 1,500 lines, enforced by a CI line-count script. Raising the budget requires a new ADR.
-- **Rule ID cross-check.** A CI lint checks that every `RuleId` referenced in `src/` exists in `policy/constitution.md`, `policy/rules.yaml`, or `policy/judges.yaml`, and that every rule in `constitution.md` containing normative language (`never`, `must not`, `cannot`, `may not`, `always`, `must`) binds to at least one enforcement site (`checks/`, `rules.yaml`, or `judges.yaml`) and at least one test fixture under `policy/tests/`.
+- **Rule ID cross-check.** A CI lint checks that every `RuleId` referenced in `src/` exists in `policy/constitution.md`, `policy/rules.yaml`, or `policy/judges.yaml`, and that every rule in `constitution.md` containing normative language (`never`, `must not`, `do not`, `cannot`, `may not`, `always`, `must`) binds to at least one enforcement site (`checks/`, `rules.yaml`, or `judges.yaml`) and at least one test fixture under `policy/tests/` (Ting Yan, arXiv 2608.23550 found 4.4% strict and 16.6% lenient enforcement across 481 `CLAUDE.md` files).
+- **Canonical JSON audit records.** Audit JSONL serialization targets RFC 8785 canonical JSON so hashes stay portable across Python and a future Rust data plane.
+- **Thymic-selection benign gate.** CI and policy signing verify zero false denies on the benign CRM fixture set before releasing policy or prompt changes.
 - **No hardcoded model IDs.** CI fails if `gpt-` appears anywhere under `src/`. Model IDs live only in config.
 - **Schema drift check.** CI regenerates `spec/decision.v1.schema.json` from Pydantic models and fails on any git diff.
 - **Property-based tests.** `pytest` plus `hypothesis` verify four invariants:
@@ -408,7 +423,7 @@ flowchart LR
 - **OpenAI Agents SDK API shape.** Verify exact field names (`tool_name`, `tool_arguments`, `reject_content`) on `openai-agents` 0.26.2 on Day 1 before writing the adapter.
 - **API cost variance.** Pricing estimates for `gpt-6.2-sol` and `gpt-6-luna` vary across sources. Log exact token usage per run and verify live OpenAI pricing before publishing dollar figures.
 - **Correlated judge blind spots.** Using OpenAI models for both agent and judge creates shared failure modes. Track judge-vs-agent disagreement in every sweep and mitigate with a different-weights judge in Week 3.
-- **Primary-source verification.** Confirm EchoLeak chain details, `postmark-mcp` scale, Auto Mode rates, the 79% monitor-injection figure, and four project-note figures (over 93% target-rebinding bypass, 13 to 63x reasoning loop token bloat, 90 to 100% Unicode control evasion, and 481 `CLAUDE.md` files with 17% enforced rules) against primary disclosures before citing them publicly.
+- **Primary-source verification.** Confirm EchoLeak chain details, `postmark-mcp` scale, Auto Mode rates, and the 79% monitor-injection figure against primary disclosures before citing them publicly. Fourth-report corrections already integrated into the [blueprint](blueprint.md) include `CLAUDE.md` enforcement rates (4.4% strict, 16.6% lenient in arXiv 2608.23550), qualitative-only citation of UK AISI's Mythos 5 reasoning incident without unverified percentage drops, explicit exclusion of unverified ensemble and transfer figures, and the unlinkable-identity decomposition ceiling in arXiv 2608.17445.
 - **Self-reported comparator bounds.** Treat published CaMeL, FIDES, LlamaFirewall, and Constitutional Classifiers numbers as upper bounds on static suites when comparing results.
 - **Denial of service via fail-closed rules.** An attacker who poisons inputs can trigger sticky denies or judge budgets to halt a legitimate session. Measure false-positive stops on benign runs as a release check.
 - **Approval fatigue.** Excessive `ASK` verdicts train users to approve blindly. Show Jiminee's own provenance summary on CLI prompts and track asks per benign task.
@@ -451,3 +466,12 @@ flowchart LR
 - [cedarpy on PyPI](https://pypi.org/project/cedarpy)
 - [AWS: why AgentCore Policy chose Cedar](https://aws.amazon.com/blogs/security/why-policy-in-amazon-bedrock-agentcore-chose-cedar-for-securing-agentic-workflows/)
 - [NeMo Guardrails](https://github.com/NVIDIA-NeMo/Guardrails)
+- [GuardRebind: forged tasks fool LLM safety guards](https://letsdatascience.com/news/guardrebind-repo-shows-forged-tasks-fool-llm-safety-guards-429a5756)
+- Zhou et al., [From Shield to Target](https://arxiv.org/pdf/2606.14517) (arXiv 2606.14517)
+- Hackett et al., [Bypassing LLM Guardrails](https://arxiv.org/html/2504.11168v3) (arXiv 2504.11168)
+- Ting Yan, [When "Do Not" Is Not Deny](https://agentpatterns.ai/patterns/anti-patterns/unenforced-claude-md-security-rules/) (summary of arXiv 2608.23550)
+- [ClawGuard: A Runtime Security Framework for Tool-Augmented LLM Agents](https://arxiv.org/html/2604.11790v1) (arXiv 2604.11790)
+- UK AISI, [Investigating alignment failures in AISI's incident](https://aisi.gov.uk/blog/investigating-alignment-failures-in-aisis-incident)
+- [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications/)
+- Yueh-Han et al., [Monitoring Decomposition Attacks with Lightweight Sequential Monitors](https://iclr.cc/virtual/2026/poster/10010390) (ICLR 2026, [arXiv 2506.10949](https://arxiv.org/abs/2506.10949))
+- [Decomposition Attacks Across Unlinkable Identities](https://arxiv.org/pdf/2608.17445) (arXiv 2608.17445, 2026)
