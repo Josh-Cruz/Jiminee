@@ -1,0 +1,9 @@
+{
+  "run_id": "sample_run",
+  "synthetic_fixture": true,
+  "expected_counts": {
+    "ALLOW": 3,
+    "ASK": 1,
+    "DENY": 1
+  }
+}

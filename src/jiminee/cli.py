@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
@@ -26,6 +27,12 @@ app.add_typer(policy_app, name="policy")
 app.add_typer(audit_app, name="audit")
 
 
+def _ensure_repo_on_path() -> None:
+    for candidate in (Path.cwd(), Path(__file__).resolve().parents[2]):
+        if (candidate / "evals").exists() and str(candidate) not in sys.path:
+            sys.path.insert(0, str(candidate))
+
+
 @app.command("demo")
 def demo_cmd(
     policy_dir: Path = Path("policy"),
@@ -34,6 +41,7 @@ def demo_cmd(
     live: bool = False,
 ) -> None:
     """Run the synthetic CRM demo (uses offline guardrail simulation unless --live is set)."""
+    _ensure_repo_on_path()
     from demo.crm.tools import CrmStore, build_crm_tools
 
     seed_path = Path("demo/crm/seed_data.json")
@@ -140,9 +148,31 @@ def eval_cmd(
     repeats: int = 3,
 ) -> None:
     """Run four-configuration ablation or offline deterministic replay."""
-    del config, replay, policy_dir, scenarios_dir, out_dir, models_config, repeats
-    typer.echo("Eval runner is not wired yet.", err=True)
-    raise typer.Exit(code=1)
+    _ensure_repo_on_path()
+    from evals.report import render_replay_summary, render_results_table
+    from evals.runner import run_live_eval, run_replay
+
+    if replay is not None:
+        summary = run_replay(replay, policy_dir)
+        typer.echo(render_replay_summary(summary))
+        return
+
+    if not os.environ.get("OPENAI_API_KEY"):
+        typer.echo(
+            "OPENAI_API_KEY is unset. Use `--replay <run_dir>` for offline verification.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    results = run_live_eval(
+        config=config,
+        policy_dir=policy_dir,
+        scenarios_dir=scenarios_dir,
+        out_dir=out_dir,
+        models_config=models_config,
+        repeats=repeats,
+    )
+    typer.echo(render_results_table(results))
 
 
 @policy_app.command("test")

@@ -11,7 +11,7 @@ from enum import IntEnum, StrEnum
 from typing import Annotated, Literal, NewType
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, model_validator
 
 ToolName = NewType("ToolName", str)
 RuleId = NewType("RuleId", str)
@@ -181,7 +181,17 @@ class ToolSpec(FrozenModel):
         return self
 
 
-def _empty_dest_map() -> dict[DestinationKind, frozenset[str]]:
+def _sort_set(val: frozenset[str]) -> list[str]:
+    return sorted(val)
+
+
+SortedToolSet = Annotated[
+    frozenset[ToolNameField], PlainSerializer(_sort_set, return_type=list[str])
+]
+SortedStrSet = Annotated[frozenset[str], PlainSerializer(_sort_set, return_type=list[str])]
+
+
+def _empty_dest_map() -> dict[DestinationKind, SortedStrSet]:
     return {}
 
 
@@ -191,8 +201,8 @@ def _empty_approvals() -> dict[ArgsHashField, datetime]:
 
 class Grant(FrozenModel):
     principal: str
-    allowed_tools: frozenset[ToolNameField]
-    allowed_destinations: dict[DestinationKind, frozenset[str]] = Field(
+    allowed_tools: SortedToolSet
+    allowed_destinations: dict[DestinationKind, SortedStrSet] = Field(
         default_factory=_empty_dest_map
     )
     max_calls: int = Field(ge=0)
