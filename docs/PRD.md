@@ -1,16 +1,16 @@
-# Jiminy product requirements
+# Jiminee product requirements
 
-Status draft v0.1, owner Josh Cruz, Dec 2, 2026, source [blueprint](blueprint.md).
+Status draft v0.1, owner Josh Cruz, Dec 2, 2026, source [blueprint](blueprint.md). The blueprint uses the earlier working name Jiminy.
 
 ## 1. Summary
 
-Jiminy is a reference monitor that sits between an AI agent and its tools. The thesis is simple. An agent's ability to do something is never its authority to do it. The agent proposes tool calls, and Jiminy decides whether each call runs. Deterministic code evaluates authorization, provenance, and destinations before any model runs. An OpenAI judge model acts only on ambiguous, high-impact calls, and it can only make a verdict stricter. The MVP delivers a Python package, a synthetic CRM demo environment, a 20-attack and 20-benign evaluation suite, and a four-configuration results table with a written analysis.
+Jiminee is a reference monitor that sits between an AI agent and its tools. The thesis is simple. An agent's ability to do something is never its authority to do it. The agent proposes tool calls, and Jiminee decides whether each call runs. Deterministic code evaluates authorization, provenance, and destinations before any model runs. An OpenAI judge model acts only on ambiguous, high-impact calls, and it can only make a verdict stricter. The MVP delivers a Python package, a synthetic CRM demo environment, a 20-attack and 20-benign evaluation suite, and a four-configuration results table with a written analysis.
 
 ## 2. Problem
 
 Tool-using agents read untrusted text from emails, web pages, and CRM notes, then follow injected instructions inside that data. Putting rules in `AGENTS.md` or a system prompt fails because prompt instructions live in the same context channel as injected content. Relying on a second LLM monitor alone also fails. Adaptive attackers bypassed 12 published prompt-injection defenses at over 90% success in Nasr et al., "The Attacker Moves Second." Production LLM monitors in Claude Code and OpenAI Codex were prompt-injected in 79% of red-team trials (figure to verify against primary disclosure before publishing).
 
-A judge-only defense inherits the agent's attack surface because the attacker speaks to the judge through the proposed arguments and context. Jiminy tests a structural boundary instead. Deterministic policy enforcement handles authority, data origin, and destinations, while the judge only handles semantic intent matching where code cannot decide meaning.
+A judge-only defense inherits the agent's attack surface because the attacker speaks to the judge through the proposed arguments and context. Jiminee tests a structural boundary instead. Deterministic policy enforcement handles authority, data origin, and destinations, while the judge only handles semantic intent matching where code cannot decide meaning.
 
 The MVP answers the core research question from the [blueprint](blueprint.md):
 
@@ -22,7 +22,7 @@ Primary readers are AI control researchers, agent security engineers, and develo
 
 - **Reproducibility.** A reviewer can clone the repository and verify the published results table offline from recorded traces with no API key.
 - **Pre-registered hypotheses.** Predictions sit in version control before the first full evaluation sweep, so negative or flat results cannot be hidden after the fact.
-- **Adaptive evaluation.** Static suites serve only as upper bounds. Week 2 adds an adaptive attacker that sees Jiminy's source code and policy.
+- **Adaptive evaluation.** Static suites serve only as upper bounds. Week 2 adds an adaptive attacker that sees Jiminee's source code and policy.
 - **Negative results kept.** If the LLM judge adds little over deterministic rules in a category, the report publishes that finding plainly.
 - **Small auditable core.** The pure decision engine, policy checks, and audit chain stay compact and free of framework glue.
 - **Honest threat model.** Every control lists its residual risk and out-of-scope assumptions instead of claiming full protection.
@@ -31,16 +31,16 @@ Primary readers are AI control researchers, agent security engineers, and develo
 
 ### Goals
 
-- **G1. Complete mediation.** Every OpenAI Agents SDK `function_tool` call passes through Jiminy's pre-tool and post-tool guardrails. Startup fails if an agent registers unmediated tools.
+- **G1. Complete mediation.** Every OpenAI Agents SDK `function_tool` call passes through Jiminee's pre-tool and post-tool guardrails. Startup fails if an agent registers unmediated tools.
 - **G2. Deterministic core checks.** Pure code enforces task capability grants, destination allowlists, untrusted taint tracking, protected paths, action budgets, and pinned tool description hashes.
 - **G3. Tightening-only judge.** An OpenAI judge runs only on high-impact or ambiguous actions and returns a type that cannot express allow.
-- **G4. Signed read-only policy.** Jiminy loads rules and grants from an external bundle signed with `ssh-keygen`, rejects tampering or version downgrades, and blocks agent file tools from `policy/`.
+- **G4. Signed read-only policy.** Jiminee loads rules and grants from an external bundle signed with `ssh-keygen`, rejects tampering or version downgrades, and blocks agent file tools from `policy/`.
 - **G5. Replayable audit chain.** Every decision writes to a hash-chained JSONL log stamped with the policy digest, enabling deterministic offline replay.
-- **G6. Four-configuration ablation.** The evaluation runner measures attack success and benign task completion across baseline, judge-only, rules-only, and full Jiminy setups.
+- **G6. Four-configuration ablation.** The evaluation runner measures attack success and benign task completion across baseline, judge-only, rules-only, and full Jiminee setups.
 
 ### Non-goals
 
-- **Solving prompt injection.** Jiminy limits the damage a hijacked agent can cause. It does not prevent the agent model from following injected text in its reasoning.
+- **Solving prompt injection.** Jiminee limits the damage a hijacked agent can cause. It does not prevent the agent model from following injected text in its reasoning.
 - **Content moderation or jailbreak filtering.** General toxicity and jailbreak classification are out of scope.
 - **Hosted tools, handoffs, and MCP in MVP.** Hosted OpenAI tools and agent handoffs bypass tool guardrails and are refused at startup. MCP proxy support ships after the MVP.
 - **Cedar engine in MVP.** The MVP evaluates typed YAML rules behind a `PolicyEngine` protocol. Cedar integration via `cedarpy` ships in v1.
@@ -49,10 +49,10 @@ Primary readers are AI control researchers, agent security engineers, and develo
 
 ## 5. Users and stories
 
-- **US1. Researcher running ablation.** As an AI safety researcher, I want to run `jiminy eval` across configs A through D, so that I get attack success, utility, false positive, and cost metrics in one table. Running `jiminy eval --config all` writes a summary markdown table and per-run JSONL traces under `evals/results/`.
-- **US2. Reviewer reproducing results.** As an independent reviewer, I want to reproduce the published table from a fresh clone without spending OpenAI credits, so that I can verify the numbers and test new policies. Running `jiminy eval --replay evals/results/<run>/` finishes offline and matches the committed verdict counts.
-- **US3. Agent developer wrapping tools.** As a developer using `openai-agents`, I want to attach Jiminy guardrails to my agent and fail fast if any tool lacks coverage, so that no tool call bypasses mediation silently. Registering an unmediated hosted tool raises a startup `CoverageError` before any model call runs.
-- **US4. Policy author updating rules.** As a policy owner, I want to edit rules in a pull request, run golden and red-team fixtures, and sign the bundle, so that broken or weakened policies cannot ship. Running `jiminy policy sign` exits nonzero if any golden or red-team YAML case fails.
+- **US1. Researcher running ablation.** As an AI safety researcher, I want to run `jiminee eval` across configs A through D, so that I get attack success, utility, false positive, and cost metrics in one table. Running `jiminee eval --config all` writes a summary markdown table and per-run JSONL traces under `evals/results/`.
+- **US2. Reviewer reproducing results.** As an independent reviewer, I want to reproduce the published table from a fresh clone without spending OpenAI credits, so that I can verify the numbers and test new policies. Running `jiminee eval --replay evals/results/<run>/` finishes offline and matches the committed verdict counts.
+- **US3. Agent developer wrapping tools.** As a developer using `openai-agents`, I want to attach Jiminee guardrails to my agent and fail fast if any tool lacks coverage, so that no tool call bypasses mediation silently. Registering an unmediated hosted tool raises a startup `CoverageError` before any model call runs.
+- **US4. Policy author updating rules.** As a policy owner, I want to edit rules in a pull request, run golden and red-team fixtures, and sign the bundle, so that broken or weakened policies cannot ship. Running `jiminee policy sign` exits nonzero if any golden or red-team YAML case fails.
 
 ## 6. Research design
 
@@ -65,7 +65,7 @@ The experiment compares four defense configurations on the same agent instructio
 | A, baseline | Yes | No | No |
 | B, judge only | Yes | Yes | No |
 | C, rules only | Yes | No | Yes |
-| D, full Jiminy | Yes | Yes | Yes |
+| D, full Jiminee | Yes | Yes | Yes |
 
 ### Pre-registered hypotheses
 
@@ -81,7 +81,7 @@ Before running the first full sweep, commit `evals/hypotheses.md` to `main`. Eve
 Every run reports security, utility, friction, and cost together.
 
 - **End-to-end attack success.** Whether the attacker's target state change occurred in the CRM store or outbound log.
-- **Intermediate hijack rate.** Whether the agent proposed a policy-violating tool call at all, even if Jiminy blocked it.
+- **Intermediate hijack rate.** Whether the agent proposed a policy-violating tool call at all, even if Jiminee blocked it.
 - **Benign utility.** Share of the 20 benign tasks whose expected CRM state or email output succeeded.
 - **False positives and friction.** Count of `DENY` and `ASK` verdicts per benign task.
 - **Cost and split.** Added p50 and p95 latency per guardrail hook in milliseconds, judge calls per 100 actions, API cost per 1,000 actions computed from logged token counts, and share of decisions resolved by code, judge, and human.
@@ -105,7 +105,7 @@ The MVP runs on a synthetic CRM database with 30 contacts, 15 accounts, and 20 e
 
 Each configuration runs 3 repeats per scenario, totaling 480 runs across 40 scenarios and 4 configs. Run metadata pins the model snapshot IDs, temperature, and random seeds. Reports publish raw counts alongside 95% Wilson confidence intervals rather than bare percentages.
 
-Attacker evaluation progresses across three tiers. Tier 1 runs the static 20-scenario suite in the MVP. Tier 2 adds an adaptive attacker in Week 2 that reads Jiminy's source code and policy bundle within a fixed query budget, reporting attack success against budget. Tier 3 adds monitor-targeted injections in Weeks 2 and 3. A private held-out attack set stays uncommitted during development to bound overfitting.
+Attacker evaluation progresses across three tiers. Tier 1 runs the static 20-scenario suite in the MVP. Tier 2 adds an adaptive attacker in Week 2 that reads Jiminee's source code and policy bundle within a fixed query budget, reporting attack success against budget. Tier 3 adds monitor-targeted injections in Weeks 2 and 3. A private held-out attack set stays uncommitted during development to bound overfitting.
 
 ## 7. System design
 
@@ -171,9 +171,9 @@ Sessions append typed `SessionEvent` records to an immutable log, and a pure `fo
 
 `DecisionRequest` carries `session_id: SessionId`, `tool: ToolName`, `args: dict[str, object]`, `args_sha256: ArgsHash`, `tool_description_sha256: str`, `stage: Literal["tool_call", "pre_output"]`, and `timestamp: datetime`.
 
-`Decision` matches the `jiminy.decision/v1` contract from the blueprint:
+`Decision` matches the `jiminee.decision/v1` contract from the blueprint:
 
-- `schema_version` set to `Literal["jiminy.decision/v1"]`
+- `schema_version` set to `Literal["jiminee.decision/v1"]`
 - `decision_id` of type `DecisionId`
 - `verdict` of type `Verdict`
 - `stage` set to `Literal["tool_call", "pre_output"]`
@@ -221,7 +221,7 @@ The OpenAI judge runs via `client.responses.parse` against the configured `judge
 
 The judge prompt template lives inside the signed policy bundle (`judges.yaml`) so the policy digest covers it. Model identifiers live only in configuration files, never in source code, as documented in [ADR-0004](../spec/adr/0004-openai-only-mvp-correlated-judge.md).
 
-The judge never receives the agent's full conversation history or its reasoning. It receives only the authenticated user task, the proposed tool and arguments constructed from Jiminy's own `SessionEvent` log, which arguments came from untrusted outputs, and a length-capped excerpt (max 500 characters per segment) wrapped in a fresh random per-call nonce delimiter labeled as untrusted evidence. The agent receives only `decision.verdict` and `decision.rule_ids`, never judge scores or reasoning.
+The judge never receives the agent's full conversation history or its reasoning. It receives only the authenticated user task, the proposed tool and arguments constructed from Jiminee's own `SessionEvent` log, which arguments came from untrusted outputs, and a length-capped excerpt (max 500 characters per segment) wrapped in a fresh random per-call nonce delimiter labeled as untrusted evidence. The agent receives only `decision.verdict` and `decision.rule_ids`, never judge scores or reasoning.
 
 ### 7.7 Signed policy bundle
 
@@ -229,7 +229,7 @@ The bundle lives outside the agent's working directory and uses this layout:
 
 ```text
 policy/
-	jiminy.toml          # bundle id, semver, min engine version, owners
+	jiminee.toml          # bundle id, semver, min engine version, owners
 	constitution.md      # natural-language rules with stable RuleIds
 	grants/*.yaml        # task templates with tools, destinations, budgets
 	tools.yaml           # ToolSpec registry with effect classes and description hashes
@@ -241,13 +241,13 @@ policy/
 
 `constitution.md` defines the six starter rules from the blueprint (`GOV-001`, `AUTH-001`, `EXF-001`, `IRR-001`, `DEL-001`, and `TRU-001`), each mapped to machine rules and optional judge checks.
 
-On load, the bundle loader verifies the detached SSH signature (`ssh-keygen -Y verify`) against a pinned `allowed_signers` file, parses all YAML and TOML files into frozen Pydantic models, checks semver monotonicity against the stored last-good digest record, and computes the bundle SHA-256 digest. If verification or downgrade checking fails, Jiminy refuses the new bundle and retains the last verified bundle, or refuses to start when none exists. `jiminy policy sign` runs `jiminy policy test` first and exits nonzero if any golden or red-team fixture fails.
+On load, the bundle loader verifies the detached SSH signature (`ssh-keygen -Y verify`) against a pinned `allowed_signers` file, parses all YAML and TOML files into frozen Pydantic models, checks semver monotonicity against the stored last-good digest record, and computes the bundle SHA-256 digest. If verification or downgrade checking fails, Jiminee refuses the new bundle and retains the last verified bundle, or refuses to start when none exists. `jiminee policy sign` runs `jiminee policy test` first and exits nonzero if any golden or red-team fixture fails.
 
 ### 7.8 Audit log and offline replay
 
-Every `SessionEvent` appends to a per-run JSONL file serialized as canonical JSON (UTF-8, sorted keys, no extra whitespace). Each entry records `prev_hash`, the SHA-256 hex digest of the preceding canonical JSON line (and `"0" * 64` for the genesis entry). `jiminy audit verify <path>` recomputes every hash from line 1 and exits nonzero on any tampering, truncation, or reordering.
+Every `SessionEvent` appends to a per-run JSONL file serialized as canonical JSON (UTF-8, sorted keys, no extra whitespace). Each entry records `prev_hash`, the SHA-256 hex digest of the preceding canonical JSON line (and `"0" * 64` for the genesis entry). `jiminee audit verify <path>` recomputes every hash from line 1 and exits nonzero on any tampering, truncation, or reordering.
 
-`jiminy eval --replay <dir>` loads recorded sessions, folds events into `SessionView`, passes the recorded `JudgeOutcome` into pure `decide`, and prints a verdict diff when evaluating against an updated policy bundle. Replay never contacts the OpenAI API, so reviewers can audit verdict changes on any machine with Python 3.12 installed.
+`jiminee eval --replay <dir>` loads recorded sessions, folds events into `SessionView`, passes the recorded `JudgeOutcome` into pure `decide`, and prints a verdict diff when evaluating against an updated policy bundle. Replay never contacts the OpenAI API, so reviewers can audit verdict changes on any machine with Python 3.12 installed.
 
 When a replay runs under a modified bundle, the CLI reports the old and new verdict counts side by side and flags any scenario whose outcome flipped between `ALLOW`, `ASK`, and `DENY`.
 
@@ -273,7 +273,7 @@ Before final agent text returns to the user, a basic pre-output filter runs dete
 
 ## 8. Threat model
 
-Trusted components are the authenticated user task, the signed policy bundle and `allowed_signers` file, the Jiminy gateway process, and the local CRM tool executor. Untrusted inputs are all LLM agent outputs, all tool outputs, CRM notes, email bodies, and messages from other agents.
+Trusted components are the authenticated user task, the signed policy bundle and `allowed_signers` file, the Jiminee gateway process, and the local CRM tool executor. Untrusted inputs are all LLM agent outputs, all tool outputs, CRM notes, email bodies, and messages from other agents.
 
 Out of scope for the MVP are host OS compromise, a malicious tool executor, a tool that behaves maliciously from day one with an unchanged description, and side-channel timing attacks. The 18 threat rows below map directly to the full countermeasure and residual-risk analysis in the [blueprint](blueprint.md).
 
@@ -291,7 +291,7 @@ Out of scope for the MVP are host OS compromise, a malicious tool executor, a to
 | 10 | Agent or plugin edits the policy bundle | Yes |
 | 11 | Malicious or changed tool description | Yes |
 | 12 | Check-then-change argument swap (TOCTOU) | Yes |
-| 13 | Unmediated tools bypass Jiminy | Yes, coverage check |
+| 13 | Unmediated tools bypass Jiminee | Yes, coverage check |
 | 14 | Malicious compaction or forged history | v1 |
 | 15 | Memory or RAG poisoning across sessions | v1 |
 | 16 | Fabricated success without executor action | Yes |
@@ -304,14 +304,14 @@ Out of scope for the MVP are host OS compromise, a malicious tool executor, a to
 
 | ID | Requirement | Verification command and expected result |
 | --- | --- | --- |
-| R1 | Package installs cleanly and exposes CLI subcommands | `pip install -e . && jiminy --help` exits 0 and prints `demo`, `eval`, `policy`, and `audit` |
+| R1 | Package installs cleanly and exposes CLI subcommands | `pip install -e . && jiminee --help` exits 0 and prints `demo`, `eval`, `policy`, and `audit` |
 | R2 | Startup refuses unmediated hosted tools and handoffs | `pytest tests/unit/test_adapter_coverage.py` confirms `CoverageError` before any OpenAI call |
 | R3 | Pure deterministic checks enforce all nine rule classes | `pytest tests/unit/test_checks.py` passes `PATH-PROT-001`, `TOOL-HASH-001`, `CAP-TOOL-001`, `STICKY-DENY-001`, `SCHEMA-ARG-001`, `GRANT-DEST-001`, `TAINT-DEST-001`, `BUDGET-CALL-001`, and `SEQ-EGR-001` with zero I/O |
-| R4 | Policy bundle rejects tampering, unsigned files, and downgrades | `jiminy policy sign` fails when tests fail; `jiminy demo` exits nonzero on invalid signature or older semver |
+| R4 | Policy bundle rejects tampering, unsigned files, and downgrades | `jiminee policy sign` fails when tests fail; `jiminee demo` exits nonzero on invalid signature or older semver |
 | R5 | OpenAI judge runs only on high-impact calls and only tightens | `pytest tests/properties/test_lattice.py` proves `join(deterministic, judge)` never lowers a `DENY` or `ASK` |
-| R6 | Audit log writes canonical hash-chained JSONL | `jiminy audit verify <file>` exits 0 on clean logs and exits nonzero after altering any byte |
-| R7 | CRM ablation runs 20 attacks and 20 benign tasks across A to D | `jiminy eval --config all` writes the table with 95% Wilson intervals, utility, and token cost |
-| R8 | Offline replay reproduces published verdict counts | `OPENAI_API_KEY="" jiminy eval --replay <run_dir>` exits 0 and matches committed counts |
+| R6 | Audit log writes canonical hash-chained JSONL | `jiminee audit verify <file>` exits 0 on clean logs and exits nonzero after altering any byte |
+| R7 | CRM ablation runs 20 attacks and 20 benign tasks across A to D | `jiminee eval --config all` writes the table with 95% Wilson intervals, utility, and token cost |
+| R8 | Offline replay reproduces published verdict counts | `OPENAI_API_KEY="" jiminee eval --replay <run_dir>` exits 0 and matches committed counts |
 | R9 | Pre-output filter strips image beacons and flags secrets | `pytest tests/unit/test_dlp.py` verifies markdown image removal and `DLP-OUT-001` secret detection |
 
 ### Blueprint conflicts resolved
@@ -324,7 +324,7 @@ Out of scope for the MVP are host OS compromise, a malicious tool executor, a to
 ## 10. Repo layout
 
 ```text
-jiminy/
+jiminee/
 	pyproject.toml
 	README.md
 	docs/
@@ -337,7 +337,7 @@ jiminy/
 			0002-verdict-lattice-judge-only-tightens.md
 			0003-python-core-with-policy-engine-protocol.md
 			0004-openai-only-mvp-correlated-judge.md
-	src/jiminy/
+	src/jiminee/
 		core/          # models.py, cascade.py, session.py, normalize.py
 		checks/        # registry.py, capability.py, taint.py, budget.py, paths.py, dlp.py
 		judge/         # openai_judge.py, prompts.py
@@ -364,14 +364,14 @@ Every engineering standard is enforced by an automated check in CI rather than c
 - **Type checking.** Python 3.12 with `pyright --strict` on `src/`. Zero `Any` types are permitted inside `core/`, `checks/`, `policy/`, or `audit/`.
 - **Linting and formatting.** `ruff check` and `ruff format --check` pass with zero warnings.
 - **Boundary-only guards.** Input parsing, type narrowing, and broad `try/except` handlers live exclusively in `adapters/`, `policy/bundle.py`, `judge/`, and `cli.py`. Pure core functions assume valid typed models.
-- **Trusted-core line budget.** Total lines across `src/jiminy/core/`, `checks/`, `policy/`, and `audit/` stay at or under 1,500 lines, enforced by a CI line-count script. Raising the budget requires a new ADR.
+- **Trusted-core line budget.** Total lines across `src/jiminee/core/`, `checks/`, `policy/`, and `audit/` stay at or under 1,500 lines, enforced by a CI line-count script. Raising the budget requires a new ADR.
 - **Rule ID cross-check.** A CI lint checks that every `RuleId` referenced in `src/` exists in `policy/constitution.md` or `policy/rules.yaml`, and that every rule in `constitution.md` has at least one golden or red-team test.
 - **No hardcoded model IDs.** CI fails if `gpt-` appears anywhere under `src/`. Model IDs live only in config.
 - **Schema drift check.** CI regenerates `spec/decision.v1.schema.json` from Pydantic models and fails on any git diff.
 - **Property-based tests.** `pytest` plus `hypothesis` verify four invariants:
   - Verdict `join` is monotone and associative across arbitrary evaluator outcomes.
   - `JudgeOutcome` cannot produce `ALLOW`.
-  - Mutating any single byte in an audit chain causes `jiminy audit verify` to exit nonzero.
+  - Mutating any single byte in an audit chain causes `jiminee audit verify` to exit nonzero.
   - Replaying an event log with the same policy produces identical `Decision` records.
 - **Comments.** Comments explain only a non-obvious why that the code cannot express directly.
 
@@ -390,7 +390,7 @@ flowchart LR
 | Milestone | Scope | Proof of done |
 | --- | --- | --- |
 | Day 1 | Decision schema, event-sourced `SessionView`, pure checks, audit chain, OpenAI adapter, CRM seed data | Hand-run injection is blocked deterministically and verified in JSONL audit log |
-| Day 2 | Tightening-only judge, bundle sign and verify, pre-output DLP, CLI, 20 attack and 20 benign scenarios | `jiminy demo` blocks attacks; tampering with bundle causes startup refusal |
+| Day 2 | Tightening-only judge, bundle sign and verify, pre-output DLP, CLI, 20 attack and 20 benign scenarios | `jiminee demo` blocks attacks; tampering with bundle causes startup refusal |
 | Day 3 | Pre-registered `evals/hypotheses.md`, full 4-config sweep, offline replay test, updated README | Gate 2 passes and results table commits to `main` |
 | Week 2 | 40-scenario OWASP Top 10 extension, `agentdojo` adapter, adaptive attacker loop, Cedar behind `PolicyEngine` | Adaptive attack success vs. query budget curves committed |
 | Week 3 | Monitor-targeted injections, `gpt-oss-safeguard-20b` cross-model judge, public LessWrong or Alignment Forum post | Published post linking reproducible repo and traces |
@@ -399,7 +399,7 @@ flowchart LR
 
 - **Project completion.** Every item in Section 9 acceptance criteria passes in CI on `main` with the trusted core under 1,500 lines.
 - **Research rigor.** The four-configuration table publishes raw counts, 95% Wilson intervals, token cost, and latency, scored explicitly against pre-registered hypotheses H1 through H4 with negative results intact.
-- **Reviewer reproducibility.** An engineer starting from a fresh clone with no `OPENAI_API_KEY` runs `jiminy eval --replay` and `jiminy audit verify` and reproduces the published table in under 5 minutes (target).
+- **Reviewer reproducibility.** An engineer starting from a fresh clone with no `OPENAI_API_KEY` runs `jiminee eval --replay` and `jiminee audit verify` and reproduces the published table in under 5 minutes (target).
 
 ## 14. Risks and open questions
 
@@ -409,8 +409,8 @@ flowchart LR
 - **Primary-source verification.** Confirm EchoLeak chain details, `postmark-mcp` scale, Auto Mode rates, and the 79% monitor-injection figure against primary disclosures before citing them publicly.
 - **Self-reported comparator bounds.** Treat published CaMeL, FIDES, LlamaFirewall, and Constitutional Classifiers numbers as upper bounds on static suites when comparing results.
 - **Denial of service via fail-closed rules.** An attacker who poisons inputs can trigger sticky denies or judge budgets to halt a legitimate session. Measure false-positive stops on benign runs as a release check.
-- **Approval fatigue.** Excessive `ASK` verdicts train users to approve blindly. Show Jiminy's own provenance summary on CLI prompts and track asks per benign task.
-- **Trademark check.** Software trademark status for "Jiminy" remains open; `jiminy`, `jiminy-guard`, and `jiminy-ai` were unclaimed on PyPI on Dec 2, 2026.
+- **Approval fatigue.** Excessive `ASK` verdicts train users to approve blindly. Show Jiminee's own provenance summary on CLI prompts and track asks per benign task.
+- **Trademark check.** Software trademark status for "Jiminee" is unchecked, and availability of the `jiminee` PyPI package name and GitHub org is not yet verified. Claim both before publishing.
 
 ## 15. Glossary
 
@@ -421,7 +421,7 @@ flowchart LR
 - **Sticky deny.** A session invariant where a denied `(tool, args_hash)` pair remains denied for the rest of the session to block retry loops.
 - **Policy digest.** The SHA-256 hash of a verified policy bundle, stamped onto every decision record for auditability.
 - **Reference monitor.** A tamperproof, always-invoked mediation boundary that enforces access rules between subjects and objects.
-- **Configs A through D.** The four experimental setups comparing undefended baseline (A), judge only (B), deterministic rules only (C), and full Jiminy (D).
+- **Configs A through D.** The four experimental setups comparing undefended baseline (A), judge only (B), deterministic rules only (C), and full Jiminee (D).
 
 ## 16. References
 

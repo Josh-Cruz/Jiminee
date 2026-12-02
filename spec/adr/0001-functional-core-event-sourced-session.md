@@ -4,7 +4,7 @@ Status accepted. Date 2026-12-02.
 
 ## Context
 
-Jiminy evaluates tool calls against a user grant, session history, and a signed policy bundle. An evaluation runner must compare policy changes across recorded runs, and reviewers must reproduce published tables offline without calling an API. If session state mutates in place inside guardrail hooks, replay requires live mocking and order-dependent bugs hide inside shared state.
+Jiminee evaluates tool calls against a user grant, session history, and a signed policy bundle. An evaluation runner must compare policy changes across recorded runs, and reviewers must reproduce published tables offline without calling an API. If session state mutates in place inside guardrail hooks, replay requires live mocking and order-dependent bugs hide inside shared state.
 
 ## Decision
 

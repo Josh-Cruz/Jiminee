@@ -4,7 +4,7 @@ Status accepted. Date 2026-12-02.
 
 ## Context
 
-Jiminy combines deterministic checks, policy rules, and an advisory LLM judge. Production LLM monitors were prompt-injected in 79% of red-team trials (figure to verify against primary disclosure before publishing). If a fooled judge can approve an action after a deterministic rule blocked it, the system inherits the model's prompt-injection failure mode.
+Jiminee combines deterministic checks, policy rules, and an advisory LLM judge. Production LLM monitors were prompt-injected in 79% of red-team trials (figure to verify against primary disclosure before publishing). If a fooled judge can approve an action after a deterministic rule blocked it, the system inherits the model's prompt-injection failure mode.
 
 ## Decision
 
