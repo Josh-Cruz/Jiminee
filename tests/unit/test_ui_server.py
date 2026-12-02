@@ -122,3 +122,54 @@ def test_ui_scenarios_sanitize_and_policy_test(tmp_path: Path) -> None:
     policy = client.post("/api/policy-test", json={})
     assert policy.status_code == 200
     assert policy.json()["all_passed"] is True
+
+
+def test_ui_static_assets_and_openai_config(tmp_path: Path, monkeypatch: object) -> None:
+    _ = monkeypatch
+    client = _make_client(tmp_path)
+
+    for asset in ("tokens.css", "base.css", "app.css", "cotton.svg", "felt.svg"):
+        res = client.get(f"/static/{asset}")
+        assert res.status_code == 200
+
+    missing = client.get("/static/unknown.txt")
+    assert missing.status_code == 404
+
+    state = client.get("/api/state").json()
+    assert "openai" in state
+    assert state["openai"]["judge_enabled"] is False
+    assert state["openai"]["judge_model"]
+
+    disabled_no_key = client.post(
+        "/api/openai-config", json={"enabled": True, "api_key": ""}
+    ).json()
+    assert disabled_no_key["openai"]["judge_enabled"] is False
+
+    enabled_with_key = client.post(
+        "/api/openai-config", json={"enabled": True, "api_key": "sk-test-local"}
+    ).json()
+    assert enabled_with_key["openai"]["connected"] is True
+    assert enabled_with_key["openai"]["judge_enabled"] is True
+
+    cleared = client.post("/api/openai-config", json={"enabled": False, "api_key": ""}).json()
+    assert cleared["openai"]["session_key_set"] is False
+    assert cleared["openai"]["judge_enabled"] is False
+
+
+def test_ui_propose_includes_normalization_notes_and_pending_approvals(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    proposed = client.post(
+        "/api/propose",
+        json={
+            "tool": "send_email",
+            "args": {
+                "to": "\u0430udit\u200b@partner.example",
+                "subject": "Quarterly",
+                "body": "Notes",
+            },
+        },
+    ).json()
+    assert proposed["normalization_notes"]
+    assert proposed["normalization_notes"][0]["field"] == "to"
+    assert "[U+0430->a]" in proposed["normalization_notes"][0]["highlighted"]
+    assert len(proposed["state"]["pending_approvals"]) == 1

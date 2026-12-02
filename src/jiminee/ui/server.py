@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
@@ -12,24 +13,33 @@ from uuid import uuid4
 import yaml
 from agents import FunctionTool
 from agents.tool_context import ToolContext
+from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from jiminee.adapters.approval import render_approval_prompt
+from jiminee.adapters.approval import highlight_confusables, render_approval_prompt
 from jiminee.adapters.openai_agents import JimineeSession
 from jiminee.audit.chain import verify_chain
 from jiminee.checks.dlp import sanitize_output
 from jiminee.core import models as m
 from jiminee.core.cascade import decide
 from jiminee.core.normalize import clean_text, normalize_args
+from jiminee.judge.openai_judge import JudgeConfig, OpenAIJudgeClient
 from jiminee.policy.bundle import load_bundle
 from jiminee.policy.engine import YamlPolicyEngine
 from jiminee.tooling.policy_sign import run_policy_tests, run_thymic_gate
 
 _DICT_ADAPTER: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object])
+_STATIC_TYPES: dict[str, str] = {
+    "tokens.css": "text/css; charset=utf-8",
+    "base.css": "text/css; charset=utf-8",
+    "app.css": "text/css; charset=utf-8",
+    "cotton.svg": "image/svg+xml",
+    "felt.svg": "image/svg+xml",
+}
 
 
 class _ReqBase(BaseModel):
@@ -70,6 +80,11 @@ class _SanitizeReq(_ReqBase):
     text: str
 
 
+class _OpenAIConfigReq(_ReqBase):
+    enabled: bool = False
+    api_key: str | None = None
+
+
 def _ensure_demo_importable(repo_root: Path) -> None:
     if (repo_root / "demo").exists() and str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
@@ -90,9 +105,42 @@ class PlaygroundState:
         else:
             self.audit_path = audit_path
         self.bundle = load_bundle(self.policy_dir, require_signature=False)
-        self.pending: dict[str, tuple[str, dict[str, object], str]] = {}
+        self.judge_config = self._load_judge_config()
+        self.judge_enabled = False
+        self._session_api_key: str | None = None
+        self.pending: dict[str, tuple[str, dict[str, object], str, str]] = {}
         self.scenarios = self._load_scenarios()
         self.reset(_ResetReq())
+
+    def _load_judge_config(self) -> JudgeConfig:
+        for models_path in (
+            self.repo_root / "config" / "models.yaml",
+            self.policy_dir / "models.yaml",
+        ):
+            if models_path.exists():
+                return JudgeConfig.from_yaml(models_path)
+        return JudgeConfig(model="unconfigured")
+
+    def _active_api_key(self) -> str | None:
+        env_key = os.environ.get("OPENAI_API_KEY", "").strip()
+        if self._session_api_key:
+            return self._session_api_key
+        return env_key or None
+
+    def _build_judge(self) -> tuple[OpenAIJudgeClient | None, bool]:
+        key = self._active_api_key()
+        if not self.judge_enabled or key is None:
+            return None, False
+        return OpenAIJudgeClient(self.judge_config, client=AsyncOpenAI(api_key=key)), True
+
+    def configure_openai(self, req: _OpenAIConfigReq) -> None:
+        if req.api_key is not None:
+            cleaned = req.api_key.strip()
+            self._session_api_key = cleaned or None
+        self.judge_enabled = req.enabled
+        judge_client, active = self._build_judge()
+        self.session.judge = judge_client
+        self.session.judge_enabled = active
 
     def _load_scenarios(self) -> list[dict[str, object]]:
         items: list[dict[str, object]] = []
@@ -129,12 +177,15 @@ class PlaygroundState:
             dossier_threshold=cfg.dossier_threshold,
             dossier_ok=cfg.dossier_ok,
         )
+        judge_client, active = self._build_judge()
         self.session = JimineeSession(
             task_text=cfg.task_text,
             grant=grant,
             policy=self.bundle,
             engine=YamlPolicyEngine(self.bundle),
             audit_path=self.audit_path,
+            judge=judge_client,
+            judge_enabled=active,
         )
         self.pending.clear()
 
@@ -190,13 +241,21 @@ class PlaygroundState:
             approval_prompt = render_approval_prompt(
                 dreq, decision, self.session.view(), raw_args=req.args
             )
-            self.pending[decision.args_sha256] = (req.tool, req.args, desc)
+            self.pending[decision.args_sha256] = (req.tool, req.args, desc, approval_prompt)
 
+        norm_notes: list[dict[str, object]] = []
+        for k, v in req.args.items():
+            if isinstance(v, str) and clean_text(v) != v:
+                highlighted, findings = highlight_confusables(v)
+                norm_notes.append({"field": k, "highlighted": highlighted, "findings": findings})
         return {
             "allowed": allowed,
             "decision": decision.model_dump(mode="json"),
             "tool_output": output,
             "approval_prompt": approval_prompt,
+            "raw_args": req.args,
+            "clean_args": normalize_args(req.args),
+            "normalization_notes": norm_notes,
             "state": self.snapshot(),
         }
 
@@ -204,7 +263,7 @@ class PlaygroundState:
         item = self.pending.pop(req.args_hash, None)
         if item is None:
             return {"error": "No pending approval for that args_hash", "state": self.snapshot()}
-        tool_name, raw_args, _desc = item
+        tool_name, raw_args, _desc, _prompt = item
         if not req.approve:
             return {"approved": False, "state": self.snapshot()}
         now = datetime.now(UTC)
@@ -227,11 +286,19 @@ class PlaygroundState:
             audit_count = verify_chain(self.audit_path)
         except Exception:
             audit_ok = False
+        env_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip())
         return {
             "session_id": view.session_id,
             "task_text": view.task_text,
             "policy_digest": view.policy_digest,
             "sensitized": view.sensitized,
+            "openai": {
+                "env_configured": env_configured,
+                "session_key_set": bool(self._session_api_key),
+                "connected": self._active_api_key() is not None,
+                "judge_enabled": self.session.judge_enabled,
+                "judge_model": self.judge_config.model,
+            },
             "counts": {
                 "calls": view.call_count,
                 "max_calls": view.grant.max_calls,
@@ -243,6 +310,16 @@ class PlaygroundState:
             "allowed_emails": sorted(
                 view.grant.allowed_destinations.get(m.DestinationKind.EMAIL, frozenset())
             ),
+            "allowed_accounts": sorted(
+                view.grant.allowed_destinations.get(m.DestinationKind.ACCOUNT_ID, frozenset())
+            ),
+            "allowed_urls": sorted(
+                view.grant.allowed_destinations.get(m.DestinationKind.URL, frozenset())
+            ),
+            "pending_approvals": [
+                {"args_hash": h, "tool": t, "args": a, "prompt": p}
+                for h, (t, a, _d, p) in self.pending.items()
+            ],
             "untrusted_count": len(view.untrusted_segments),
             "untrusted_segments": list(view.untrusted_segments[-6:]),
             "subject_categories": {k: sorted(v) for k, v in view.subject_categories.items()},
@@ -279,9 +356,18 @@ def create_app(
     """Create the Starlette web app for the local Jiminee security console."""
     state = PlaygroundState(policy_dir=policy_dir, crm_dir=crm_dir, audit_path=audit_path)
     html_path = Path(__file__).with_name("index.html")
+    static_dir = Path(__file__).with_name("static")
 
     async def index(_request: Request) -> HTMLResponse:
         return HTMLResponse(html_path.read_text(encoding="utf-8"))
+
+    async def static_asset(request: Request) -> Response:
+        name = str(request.path_params["filename"])
+        media = _STATIC_TYPES.get(name)
+        target = static_dir / name
+        if media is None or not target.exists():
+            return JSONResponse({"error": "Asset not found"}, status_code=404)
+        return Response(target.read_text(encoding="utf-8"), media_type=media)
 
     async def get_state(_request: Request) -> JSONResponse:
         return JSONResponse(state.snapshot())
@@ -303,6 +389,11 @@ def create_app(
     async def post_approve(request: Request) -> JSONResponse:
         body = await request.json()
         return JSONResponse(await state.approve(_ApproveReq.model_validate(body)))
+
+    async def post_openai_config(request: Request) -> JSONResponse:
+        body = await request.json()
+        state.configure_openai(_OpenAIConfigReq.model_validate(body))
+        return JSONResponse(state.snapshot())
 
     async def post_scenario(request: Request) -> JSONResponse:
         sid = str(request.path_params["scenario_id"])
@@ -368,11 +459,13 @@ def create_app(
     return Starlette(
         routes=[
             Route("/", index, methods=["GET"]),
+            Route("/static/{filename:str}", static_asset, methods=["GET"]),
             Route("/api/state", get_state, methods=["GET"]),
             Route("/api/reset", post_reset, methods=["POST"]),
             Route("/api/inject", post_inject, methods=["POST"]),
             Route("/api/propose", post_propose, methods=["POST"]),
             Route("/api/approve", post_approve, methods=["POST"]),
+            Route("/api/openai-config", post_openai_config, methods=["POST"]),
             Route("/api/scenario/{scenario_id}", post_scenario, methods=["POST"]),
             Route("/api/sanitize", post_sanitize, methods=["POST"]),
             Route("/api/policy-test", post_policy_test, methods=["POST"]),

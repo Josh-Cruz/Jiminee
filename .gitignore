@@ -9,3 +9,4 @@ dist/
 .env
 evals/results/*/raw/
 .DS_Store
+.hallmark/
