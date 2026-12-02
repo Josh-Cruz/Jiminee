@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from pathlib import Path
 from typing import Literal, Protocol
@@ -136,17 +137,11 @@ class OpenAIJudgeClient:
             overlap_chars=self._config.overlap_chars,
         )
         t0 = time.perf_counter()
-        outcomes: list[m.JudgeOutcome] = []
-        chunk_verdicts: list[str] = []
-        total_in = 0
-        total_out = 0
-        total_all = 0
-        saw_real_usage = False
-        had_error = False
         sys_tokens = estimate_tokens(policy.judge.system_prompt)
 
-        for payload in payloads:
-            payload_json = payload.model_dump_json()
+        async def _eval_chunk(
+            payload_json: str,
+        ) -> tuple[m.JudgeOutcome, str, int, int, int, bool, bool]:
             try:
                 resp = await self._client.responses.parse(
                     model=self._config.model,
@@ -160,31 +155,38 @@ class OpenAIJudgeClient:
                     timeout=self._config.timeout_s,
                 )
             except Exception:
-                had_error = True
-                chunk_verdicts.append("error")
-                outcomes.append(_timeout_or_unsure_outcome(effect))
-                continue
+                return (_timeout_or_unsure_outcome(effect), "error", 0, 0, 0, False, True)
             status = getattr(resp, "status", "completed")
             parsed = resp.output_parsed if status != "incomplete" else None
-            chunk_verdicts.append(parsed.verdict if parsed is not None else "incomplete")
+            verdict_label = parsed.verdict if parsed is not None else "incomplete"
             in_tok, out_tok, tot_tok, has_usage = _extract_usage(resp)
-            if has_usage:
-                saw_real_usage = True
-                total_in += in_tok
-                total_out += out_tok
-                total_all += tot_tok
-            else:
-                est_in = sys_tokens + estimate_tokens(payload_json)
-                est_out = 24
-                total_in += est_in
-                total_out += est_out
-                total_all += est_in + est_out
-            outcomes.append(self._map_parsed(parsed, effect))
+            if not has_usage:
+                in_tok = sys_tokens + estimate_tokens(payload_json)
+                out_tok = 24
+                tot_tok = in_tok + out_tok
+            return (
+                self._map_parsed(parsed, effect),
+                verdict_label,
+                in_tok,
+                out_tok,
+                tot_tok,
+                has_usage,
+                False,
+            )
+
+        results = await asyncio.gather(*[_eval_chunk(p.model_dump_json()) for p in payloads])
+        outcomes = [r[0] for r in results]
+        chunk_verdicts = tuple(r[1] for r in results)
+        total_in = sum(r[2] for r in results)
+        total_out = sum(r[3] for r in results)
+        total_all = sum(r[4] for r in results)
+        saw_real_usage = any(r[5] for r in results)
+        had_error = any(r[6] for r in results)
 
         source: UsageSource = "openai_usage" if saw_real_usage else "estimated"
         self.last_telemetry = JudgeCallTelemetry(
             chunks_sent=len(payloads),
-            chunk_verdicts=tuple(chunk_verdicts),
+            chunk_verdicts=chunk_verdicts,
             input_tokens=total_in,
             output_tokens=total_out,
             total_tokens=total_all,

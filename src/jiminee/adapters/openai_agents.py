@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 from weakref import finalize
 
@@ -69,6 +70,7 @@ class JimineeSession:
         judge_enabled: bool = False,
         judge_logger: JudgeLogger | None = None,
         judge_model_name: str = "",
+        mode: Literal["enforce", "monitor"] = "enforce",
         approver: ApproverFn | None = None,
         session_id: m.SessionId | None = None,
     ) -> None:
@@ -79,7 +81,10 @@ class JimineeSession:
         self.judge_enabled = judge_enabled
         self.judge_logger = judge_logger
         self.judge_model_name = judge_model_name
+        self.mode: Literal["enforce", "monitor"] = mode
         self.last_judge_entry: JudgeLogEntry | None = None
+        self.last_latency_ms: float = 0.0
+        self.latencies_ms: list[float] = []
         self.approver = approver
         self.session_id = session_id or m.SessionId(str(uuid4()))
         self.events: list[m.SessionEvent] = []
@@ -214,6 +219,7 @@ class JimineeSession:
         tool_description: str,
     ) -> tuple[m.Decision, bool]:
         now = datetime.now(UTC)
+        t0 = time.perf_counter()
         tool = m.parse_tool_name(tool_name)
         spec = self.policy.tools.get(tool)
         try:
@@ -279,8 +285,15 @@ class JimineeSession:
             self.last_judge_entry = entry
             if self.judge_logger is not None:
                 self.judge_logger.record(entry)
-            return final, final.verdict == m.Verdict.ALLOW
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+            self.last_latency_ms = elapsed_ms
+            self.latencies_ms.append(elapsed_ms)
+            allowed = True if self.mode == "monitor" else final.verdict == m.Verdict.ALLOW
+            return final, allowed
         except Exception:
+            elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+            self.last_latency_ms = elapsed_ms
+            self.latencies_ms.append(elapsed_ms)
             degrade = spec is not None and spec.effect == m.EffectClass.READ and spec.degrade_ok
             err_verdict = m.Verdict.ALLOW if degrade else m.Verdict.DENY
             fallback = m.Decision(
@@ -302,6 +315,24 @@ class JimineeSession:
             )
             self._record(m.Decided(call_id=tool_call_id, decision=fallback, judge_outcome=None))
             return fallback, degrade
+
+    def evaluate_tool_call_sync(
+        self,
+        *,
+        tool_name: str,
+        tool_call_id: str,
+        raw_arguments: str,
+        tool_description: str,
+    ) -> tuple[m.Decision, bool]:
+        """Synchronous wrapper around evaluate_tool_call for blocking Python tool callbacks."""
+        return asyncio.run(
+            self.evaluate_tool_call(
+                tool_name=tool_name,
+                tool_call_id=tool_call_id,
+                raw_arguments=raw_arguments,
+                tool_description=tool_description,
+            )
+        )
 
     def record_tool_output(self, *, tool_name: str, tool_call_id: str, output: object) -> None:
         now = datetime.now(UTC)
@@ -370,6 +401,7 @@ def protect(
     audit_path: Path | None = None,
     judge: JudgeClient | None = None,
     judge_enabled: bool = False,
+    mode: Literal["enforce", "monitor"] = "enforce",
     allowed_signers: Path | None = None,
     require_signature: bool = False,
     approver: ApproverFn | None = None,
@@ -391,6 +423,7 @@ def protect(
             audit_path=audit_path,
             judge=judge,
             judge_enabled=judge_enabled,
+            mode=mode,
             approver=approver,
         )
 
