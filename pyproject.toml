@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jiminee"
+version = "0.1.0"
+description = "Reference monitor for AI agent tool calls"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+	"pydantic>=2.10,<3",
+	"typer>=0.15",
+	"pyyaml>=6.0",
+	"openai-agents==0.26.2",
+]
+
+[project.scripts]
+jiminee = "jiminee.cli:app"
+
+[dependency-groups]
+dev = [
+	"pytest>=8.3",
+	"pytest-asyncio>=0.24",
+	"hypothesis>=6.120",
+	"pyright>=1.1.390",
+	"ruff>=0.8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jiminee"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+include = ["src/jiminee"]
+reportMissingTypeStubs = "none"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests", "scripts", "demo", "evals"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]

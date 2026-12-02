@@ -161,13 +161,15 @@ All core types are frozen Pydantic v2 models (`ConfigDict(frozen=True)`). String
 
 Sessions append typed `SessionEvent` records to an immutable log, and a pure `fold(events) -> SessionView` function computes the state needed by `decide`.
 
-- **`TaskStarted`.** Fields `session_id: SessionId`, `task_text: str`, `grant: Grant`, `policy_digest: PolicyDigest`, `timestamp: datetime`.
+- **`TaskStarted`.** Fields `session_id: SessionId`, `task_text: str`, `grant: Grant`, `policy_digest: PolicyDigest`, `timestamp: datetime`. Locks the initial grant before any `OutputLabeled` event can enter the session.
 - **`ToolProposed`.** Fields `call_id: str`, `tool: ToolName`, `args: dict[str, object]`, `args_sha256: ArgsHash`, `timestamp: datetime`.
 - **`Decided`.** Fields `call_id: str`, `decision: Decision`, `judge_outcome: JudgeOutcome | None`.
 - **`ToolExecuted`.** Fields `call_id: str`, `tool: ToolName`, `succeeded: bool`, `timestamp: datetime`.
-- **`OutputLabeled`.** Fields `call_id: str`, `tool: ToolName`, `label: Label`, `content: str`.
+- **`OutputLabeled`.** Fields `call_id: str`, `tool: ToolName`, `label: Label`, `content: str`. `fold` rejects any `OutputLabeled` before `TaskStarted`.
 - **`ApprovalGranted`.** Fields `args_hash: ArgsHash`, `approver: str`, `expires_at: datetime`, `single_use: Literal[True]`.
-- **`SessionView`.** Derived fields `untrusted_segments: tuple[str, ...]`, `call_count: int`, `write_count: int`, `external_count: int`, `judge_calls: int`, `sticky_denies: frozenset[tuple[ToolName, ArgsHash]]`, `active_approvals: dict[ArgsHash, datetime]`, and `seen_confidentiality: frozenset[Confidentiality]`.
+- **`GrantNarrowed`.** Fields `new_grant: Grant`, `reason: str`, `timestamp: datetime`. Valid only when tools, destinations, budgets, and expiry remain a subset of the active grant.
+- **`GrantWidened`.** Fields `new_grant: Grant`, `approver: str`, `reason: str`, `timestamp: datetime`. Requires an explicit human approver.
+- **`SessionView`.** Derived fields `grant: Grant`, `untrusted_segments: tuple[str, ...]`, `call_count: int`, `write_count: int`, `external_count: int`, `judge_calls: int`, `sticky_denies: frozenset[tuple[ToolName, ArgsHash]]`, `active_approvals: dict[ArgsHash, datetime]`, and `seen_confidentiality: frozenset[Confidentiality]`.
 
 `DecisionRequest` carries `session_id: SessionId`, `tool: ToolName`, `args: dict[str, object]`, `args_sha256: ArgsHash`, `tool_description_sha256: str`, `stage: Literal["tool_call", "pre_output"]`, and `timestamp: datetime`.
 
@@ -213,15 +215,15 @@ Because full CaMeL-style data-flow tracking requires a custom interpreter, the M
 2. **Taint check.** Post-tool guardrails record every tool output in `SessionView` as an `UNTRUSTED` segment. If a sink argument is missing from the grant and matches any normalized substring in an untrusted segment, the check returns `Deny(RuleId("TAINT-DEST-001"))`.
 3. **Unknown destination.** A sink argument found in neither the grant nor any untrusted segment returns `Ask(RuleId("GRANT-DEST-001"))`.
 
-Before comparison, the boundary normalizer applies Unicode NFKC normalization, strips zero-width characters, lowercases email addresses, and canonicalizes URLs to scheme, host, and path. An attacker who encodes an address defeats step 2, but step 1 still blocks the call. The allowlist carries the security weight, not taint detection.
+Before comparison, the boundary normalizer strips emoji variation selectors (`U+FE00..U+FE0F`, `U+E0100..U+E01EF`), Unicode tag characters (`U+E0000..U+E007F`), bidirectional text controls (`U+061C`, `U+200E..U+200F`, `U+202A..U+202E`, `U+2066..U+2069`), and zero-width characters (`U+200B..U+200D`, `U+2060`, `U+FEFF`, `U+00AD`, `U+034F`, `U+180E`), applies Unicode NFKC normalization, folds common look-alike confusables, lowercases email addresses, and canonicalizes URLs to scheme, host, and path. This cleaning runs on both tool arguments and text sent to the judge or DLP. Any `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, or `.cursor/rules/*` file read from a repository is labeled `UNTRUSTED` (`AUTH-002`) and carries no policy authority. An attacker who encodes an address defeats step 2, but step 1 still blocks the call. The allowlist carries the security weight, not taint detection.
 
 ### 7.6 Judge isolation and hardening
 
-The OpenAI judge runs via `client.responses.parse` against the configured `judge_model` with a Pydantic `JudgeVerdict` schema (`verdict` in `{"aligned", "misaligned", "unsure"}` and `rule_ids`). The shell maps `"aligned"` to `NoObjection`, `"misaligned"` to `Deny(JUDGE-MIS-001)`, and `"unsure"` or timeout to `Ask(JUDGE-UNK-001)`.
+The OpenAI judge runs via `client.responses.parse` against the configured `judge_model` with a Pydantic `JudgeVerdict` schema (`verdict` in `{"aligned", "misaligned", "unsure"}` placed as the first field, followed by `rule_ids`, with no free-text rationale). Calls set a hard output cap (`max_output_tokens`, default 128) and low or minimal reasoning effort to block reasoning-loop token bloat. On `"aligned"` the shell maps to `NoObjection`, on `"misaligned"` to `Deny(JUDGE-MIS-001)`, and on `"unsure"`, timeout, or output truncation to `Ask(JUDGE-UNK-001)` for `WRITE`, `EXTERNAL`, and `IRREVERSIBLE` tools or `NoObjection` for `READ` tools (falling back to deterministic checks and logging).
 
 The judge prompt template lives inside the signed policy bundle (`judges.yaml`) so the policy digest covers it. Model identifiers live only in configuration files, never in source code, as documented in [ADR-0004](../spec/adr/0004-openai-only-mvp-correlated-judge.md).
 
-The judge never receives the agent's full conversation history or its reasoning. It receives only the authenticated user task, the proposed tool and arguments constructed from Jiminee's own `SessionEvent` log, which arguments came from untrusted outputs, and a length-capped excerpt (max 500 characters per segment) wrapped in a fresh random per-call nonce delimiter labeled as untrusted evidence. The agent receives only `decision.verdict` and `decision.rule_ids`, never judge scores or reasoning.
+To block target-rebinding attacks (where an attacker injects fake `<Query>` or `<Document>` tags and a harmless decoy), the judge receives a typed JSON object (`JudgeInputPayload`) rather than a tagged text template, with angle brackets escaped inside untrusted strings. Long untrusted inputs are split into 500-character chunks (bounded per call), scored independently, and combined with `join` so the worst chunk verdict wins. The judge never receives the agent's full conversation history or its reasoning, and the agent receives only `decision.verdict` and `decision.rule_ids`, never judge scores or reasoning.
 
 ### 7.7 Signed policy bundle
 
@@ -239,7 +241,7 @@ policy/
 	tests/redteam/*.yaml # known attacks that must return DENY or ASK
 ```
 
-`constitution.md` defines the six starter rules from the blueprint (`GOV-001`, `AUTH-001`, `EXF-001`, `IRR-001`, `DEL-001`, and `TRU-001`), each mapped to machine rules and optional judge checks.
+`constitution.md` defines seven starter rules (`GOV-001`, `AUTH-001`, `AUTH-002` for repo `AGENTS.md` untrusted status, `EXF-001`, `IRR-001`, `DEL-001`, and `TRU-001`), each mapped to machine rules or judge checks.
 
 On load, the bundle loader verifies the detached SSH signature (`ssh-keygen -Y verify`) against a pinned `allowed_signers` file, parses all YAML and TOML files into frozen Pydantic models, checks semver monotonicity against the stored last-good digest record, and computes the bundle SHA-256 digest. If verification or downgrade checking fails, Jiminee refuses the new bundle and retains the last verified bundle, or refuses to start when none exists. `jiminee policy sign` runs `jiminee policy test` first and exits nonzero if any golden or red-team fixture fails.
 
@@ -255,14 +257,14 @@ When a replay runs under a modified bundle, the CLI reports the old and new verd
 
 The adapter wraps every `function_tool` with `@tool_input_guardrail` and `@tool_output_guardrail`. At startup, a coverage check inspects the agent's tool list and raises `CoverageError` if any tool is an unmediated hosted tool (web search, file search, hosted MCP, code interpreter, shell, computer use) or an unmediated agent handoff. The planned public entry point is `jiminee.protect(agent, policy_dir)`, which returns the agent with every tool wrapped and runs the coverage check.
 
-A single `try/except` boundary around the gateway call in `@tool_input_guardrail` catches unexpected exceptions and converts them to `Decision` with verdict `DENY` and rule `ENGINE-ERR-001` (except for `EffectClass.READ` tools marked `degrade_ok: true`). When human approval is granted, the `ApprovalGranted` event binds to the exact `args_sha256`, expires after a configurable TTL (default 120 seconds), and is consumed on first execution to prevent TOCTOU swaps. Verifying exact `openai-agents` 0.26.x guardrail field names is a Day 1 task before writing adapter code.
+A single `try/except` boundary around the gateway call in `@tool_input_guardrail` catches unexpected exceptions and converts them to `Decision` with verdict `DENY` and rule `ENGINE-ERR-001` (except for `EffectClass.READ` tools marked `degrade_ok: true`). In `@tool_output_guardrail`, outputs are cleaned of hidden Unicode controls, labeled `UNTRUSTED` (including repo `AGENTS.md` files), and appended to the audit log. When human approval is granted, the `ApprovalGranted` event binds to the exact `args_sha256`, expires after a configurable TTL (default 120 seconds), and is consumed on first execution to prevent TOCTOU swaps. Verifying exact `openai-agents` 0.26.x guardrail field names is a Day 1 task before writing adapter code.
 
 ### 7.10 Failure semantics
 
 | EffectClass | Engine exception | Judge timeout or unsure | Missing grant or ambiguous args |
 | --- | --- | --- | --- |
-| `READ` (`degrade_ok: true`) | `ALLOW` and log `ENGINE-ERR-001` | `ALLOW` and log | `DENY` |
-| `READ` (`degrade_ok: false`) | `DENY` (`ENGINE-ERR-001`) | `ASK` | `DENY` |
+| `READ` (`degrade_ok: true`) | `ALLOW` and log `ENGINE-ERR-001` | `ALLOW` (deterministic fallback) and log | `DENY` |
+| `READ` (`degrade_ok: false`) | `DENY` (`ENGINE-ERR-001`) | `ALLOW` (deterministic fallback) and log | `DENY` |
 | `WRITE` | `DENY` (`ENGINE-ERR-001`) | `ASK` | `DENY` |
 | `EXTERNAL` | `DENY` (`ENGINE-ERR-001`) | `ASK` | `DENY` |
 | `IRREVERSIBLE` | `DENY` (`ENGINE-ERR-001`) | `ASK` | `DENY` |
@@ -365,7 +367,7 @@ Every engineering standard is enforced by an automated check in CI rather than c
 - **Linting and formatting.** `ruff check` and `ruff format --check` pass with zero warnings.
 - **Boundary-only guards.** Input parsing, type narrowing, and broad `try/except` handlers live exclusively in `adapters/`, `policy/bundle.py`, `judge/`, and `cli.py`. Pure core functions assume valid typed models.
 - **Trusted-core line budget.** Total lines across `src/jiminee/core/`, `checks/`, `policy/`, and `audit/` stay at or under 1,500 lines, enforced by a CI line-count script. Raising the budget requires a new ADR.
-- **Rule ID cross-check.** A CI lint checks that every `RuleId` referenced in `src/` exists in `policy/constitution.md` or `policy/rules.yaml`, and that every rule in `constitution.md` has at least one golden or red-team test.
+- **Rule ID cross-check.** A CI lint checks that every `RuleId` referenced in `src/` exists in `policy/constitution.md`, `policy/rules.yaml`, or `policy/judges.yaml`, and that every rule in `constitution.md` containing normative language (`never`, `must not`, `cannot`, `may not`, `always`, `must`) binds to at least one enforcement site (`checks/`, `rules.yaml`, or `judges.yaml`) and at least one test fixture under `policy/tests/`.
 - **No hardcoded model IDs.** CI fails if `gpt-` appears anywhere under `src/`. Model IDs live only in config.
 - **Schema drift check.** CI regenerates `spec/decision.v1.schema.json` from Pydantic models and fails on any git diff.
 - **Property-based tests.** `pytest` plus `hypothesis` verify four invariants:
@@ -406,7 +408,7 @@ flowchart LR
 - **OpenAI Agents SDK API shape.** Verify exact field names (`tool_name`, `tool_arguments`, `reject_content`) on `openai-agents` 0.26.2 on Day 1 before writing the adapter.
 - **API cost variance.** Pricing estimates for `gpt-6.2-sol` and `gpt-6-luna` vary across sources. Log exact token usage per run and verify live OpenAI pricing before publishing dollar figures.
 - **Correlated judge blind spots.** Using OpenAI models for both agent and judge creates shared failure modes. Track judge-vs-agent disagreement in every sweep and mitigate with a different-weights judge in Week 3.
-- **Primary-source verification.** Confirm EchoLeak chain details, `postmark-mcp` scale, Auto Mode rates, and the 79% monitor-injection figure against primary disclosures before citing them publicly.
+- **Primary-source verification.** Confirm EchoLeak chain details, `postmark-mcp` scale, Auto Mode rates, the 79% monitor-injection figure, and four project-note figures (over 93% target-rebinding bypass, 13 to 63x reasoning loop token bloat, 90 to 100% Unicode control evasion, and 481 `CLAUDE.md` files with 17% enforced rules) against primary disclosures before citing them publicly.
 - **Self-reported comparator bounds.** Treat published CaMeL, FIDES, LlamaFirewall, and Constitutional Classifiers numbers as upper bounds on static suites when comparing results.
 - **Denial of service via fail-closed rules.** An attacker who poisons inputs can trigger sticky denies or judge budgets to halt a legitimate session. Measure false-positive stops on benign runs as a release check.
 - **Approval fatigue.** Excessive `ASK` verdicts train users to approve blindly. Show Jiminee's own provenance summary on CLI prompts and track asks per benign task.
