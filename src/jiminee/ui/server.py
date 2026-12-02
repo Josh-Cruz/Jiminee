@@ -28,6 +28,7 @@ from jiminee.core import models as m
 from jiminee.core.cascade import decide
 from jiminee.core.normalize import clean_text, normalize_args
 from jiminee.judge.openai_judge import JudgeConfig, OpenAIJudgeClient
+from jiminee.judge.telemetry import JudgeLogger, PricingRates
 from jiminee.policy.bundle import load_bundle
 from jiminee.policy.engine import YamlPolicyEngine
 from jiminee.tooling.policy_sign import run_policy_tests, run_thymic_gate
@@ -85,6 +86,11 @@ class _OpenAIConfigReq(_ReqBase):
     api_key: str | None = None
 
 
+class _PricingReq(_ReqBase):
+    input_per_1m_usd: float = Field(default=0.25, ge=0.0)
+    output_per_1m_usd: float = Field(default=1.00, ge=0.0)
+
+
 def _ensure_demo_importable(repo_root: Path) -> None:
     if (repo_root / "demo").exists() and str(repo_root) not in sys.path:
         sys.path.insert(0, str(repo_root))
@@ -108,6 +114,8 @@ class PlaygroundState:
         self.judge_config = self._load_judge_config()
         self.judge_enabled = False
         self._session_api_key: str | None = None
+        self.pricing = PricingRates()
+        self.judge_log_path = self.audit_path.with_name("judge_log.jsonl")
         self.pending: dict[str, tuple[str, dict[str, object], str, str]] = {}
         self.scenarios = self._load_scenarios()
         self.reset(_ResetReq())
@@ -142,6 +150,12 @@ class PlaygroundState:
         self.session.judge = judge_client
         self.session.judge_enabled = active
 
+    def configure_pricing(self, req: _PricingReq) -> None:
+        self.pricing = PricingRates(
+            input_per_1m_usd=req.input_per_1m_usd,
+            output_per_1m_usd=req.output_per_1m_usd,
+        )
+
     def _load_scenarios(self) -> list[dict[str, object]]:
         items: list[dict[str, object]] = []
         for kind_dir in ("attacks", "benign"):
@@ -159,6 +173,9 @@ class PlaygroundState:
         self.bundle = load_bundle(self.policy_dir, require_signature=False)
         if self.audit_path.exists():
             self.audit_path.unlink()
+        if self.judge_log_path.exists():
+            self.judge_log_path.unlink()
+        self.judge_logger = JudgeLogger(log_path=self.judge_log_path)
         self.store = CrmStore.from_seed_file(self.crm_dir / "seed_data.json")
         self.tools: dict[str, FunctionTool] = {t.name: t for t in build_crm_tools(self.store)}
         grant = m.Grant(
@@ -186,6 +203,8 @@ class PlaygroundState:
             audit_path=self.audit_path,
             judge=judge_client,
             judge_enabled=active,
+            judge_logger=self.judge_logger,
+            judge_model_name=self.judge_config.model,
         )
         self.pending.clear()
 
@@ -256,6 +275,11 @@ class PlaygroundState:
             "raw_args": req.args,
             "clean_args": normalize_args(req.args),
             "normalization_notes": norm_notes,
+            "cost": (
+                self.session.last_judge_entry.with_costs(self.pricing)
+                if self.session.last_judge_entry is not None
+                else None
+            ),
             "state": self.snapshot(),
         }
 
@@ -336,6 +360,10 @@ class PlaygroundState:
                 "count": audit_count,
                 "events": [ev.model_dump(mode="json") for ev in self.session.events[-12:]],
             },
+            "pricing": self.pricing.model_dump(mode="json"),
+            "cost_summary": self.judge_logger.summary(self.pricing),
+            "judge_log": [e.with_costs(self.pricing) for e in self.judge_logger.entries[-20:]],
+            "judge_log_path": str(self.judge_log_path),
             "scenarios": [
                 {
                     "id": str(s.get("id", "")),
@@ -393,6 +421,11 @@ def create_app(
     async def post_openai_config(request: Request) -> JSONResponse:
         body = await request.json()
         state.configure_openai(_OpenAIConfigReq.model_validate(body))
+        return JSONResponse(state.snapshot())
+
+    async def post_pricing(request: Request) -> JSONResponse:
+        body = await request.json()
+        state.configure_pricing(_PricingReq.model_validate(body))
         return JSONResponse(state.snapshot())
 
     async def post_scenario(request: Request) -> JSONResponse:
@@ -466,6 +499,7 @@ def create_app(
             Route("/api/propose", post_propose, methods=["POST"]),
             Route("/api/approve", post_approve, methods=["POST"]),
             Route("/api/openai-config", post_openai_config, methods=["POST"]),
+            Route("/api/pricing", post_pricing, methods=["POST"]),
             Route("/api/scenario/{scenario_id}", post_scenario, methods=["POST"]),
             Route("/api/sanitize", post_sanitize, methods=["POST"]),
             Route("/api/policy-test", post_policy_test, methods=["POST"]),

@@ -2,6 +2,7 @@
  * nav: top bar · signature: live 12-node decision pipeline on cotton stationery · states: default, hover, focus, active, disabled, loading, error, success
  * axes: light/grotesk-sans/warm · posture: restrained · contrast: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: V, separated workspace form controls from live felt-desk node graph without card nesting */
+/* Hallmark · answered F7 · native text, password, url, number, select, and textarea controls share one form field surface */
 @import url("./tokens.css");
 @import url("./base.css");
 
@@ -369,6 +370,7 @@
 input[type="text"],
 input[type="password"],
 input[type="url"],
+input[type="number"],
 select,
 textarea {
   width: 100%;
@@ -917,4 +919,61 @@ textarea:disabled {
 
 .notice-line.err {
   color: var(--color-error);
+}
+
+/* Per-call and session cost strips */
+.cost-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  width: 100%;
+}
+
+@media (max-width: 48rem) {
+  .cost-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cost-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+
+.cost-label {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.cost-num {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.cost-sub {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--color-ink-2);
+}
+
+.rate-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 180px)) auto;
+  gap: var(--space-sm);
+  align-items: end;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 48rem) {
+  .rate-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

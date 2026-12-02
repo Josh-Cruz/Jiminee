@@ -198,6 +198,39 @@
       <div class="stat-cell"><span class="stat-label">Session posture</span><span class="stat-value" id="statPosture">Normal</span></div>
     </div>
 
+    <div class="stat-strip" id="costStats">
+      <div class="stat-cell"><span class="stat-label">With Jiminee</span><span class="stat-value" id="costWith">$0.000000</span></div>
+      <div class="stat-cell"><span class="stat-label">Without Jiminee (AI judge only)</span><span class="stat-value" id="costWithout">$0.000000</span></div>
+      <div class="stat-cell"><span class="stat-label">Saved this session</span><span class="stat-value" id="costSaved">$0.000000 (0%)</span></div>
+      <div class="stat-cell"><span class="stat-label">Projected per 1,000 calls</span><span class="stat-value" id="costPer1k">$0.00 / $0.00</span></div>
+      <div class="stat-cell"><span class="stat-label">Stopped locally at $0</span><span class="stat-value" id="costLocalShare">0 / 0</span></div>
+    </div>
+
+    <div class="stationery">
+      <div class="step-heading">
+        <h2>Judge rate settings</h2>
+        <span class="step-num" id="judgeLogPathNote">judge_log.jsonl</span>
+      </div>
+      <p class="field-help">Costs use actual OpenAI resp.usage tokens when connected, or exact baseline chunk estimates when skipped or offline. Adjust per-million-token rates to match any model.</p>
+      <div class="rate-form">
+        <div class="field">
+          <label for="rateInputPer1m">Input USD per 1M tokens</label>
+          <input type="number" step="0.01" min="0" id="rateInputPer1m" value="0.25">
+        </div>
+        <div class="field">
+          <label for="rateOutputPer1m">Output USD per 1M tokens</label>
+          <input type="number" step="0.01" min="0" id="rateOutputPer1m" value="1.00">
+        </div>
+        <button type="button" class="btn btn--card" onclick="updatePricing()">Update rates</button>
+      </div>
+      <p class="notice-line" id="rateFeedback"></p>
+    </div>
+
+    <div class="stationery">
+      <h2>Judge telemetry log (with vs without Jiminee)</h2>
+      <div id="judgeLogContainer"></div>
+    </div>
+
     <div class="two-up">
       <div class="stationery">
         <h2>Decision register</h2>
@@ -210,11 +243,12 @@
     </div>
 
     <details class="tech-details">
-      <summary>Raw CRM JSON and hash-chained audit events</summary>
+      <summary>Raw CRM JSON, audit chain, and judge_log.jsonl</summary>
       <div class="two-up">
         <pre class="code-block" id="crmState"></pre>
         <pre class="code-block" id="auditLog"></pre>
       </div>
+      <pre class="code-block" id="rawJudgeLog"></pre>
     </details>
   </section>
 
@@ -369,6 +403,10 @@ function escapeHtml(text) {
   return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function fmtUsd(value, digits) {
+  return `$${Number(value || 0).toFixed(digits === undefined ? 6 : digits)}`;
+}
+
 function switchTab(tab) {
   for (const name of ["flow", "approvals", "ledger", "checks"]) {
     const active = name === tab;
@@ -517,21 +555,38 @@ function computeNodesState(proposeRes, state) {
     }
 
     if (haltedBefore) {
-      if (def.id === "judge" && !openaiEnabled) {
-        return { ...def, idx, status: "offline", statusLabel: "Offline", shortNote: "Stopped before AI", detail: "Deterministic rules stopped the call before reaching OpenAI." };
+      if (def.id === "judge") {
+        const c = proposeRes.cost;
+        const wo = c ? `AI-only would cost ${fmtUsd(c.without_jiminee_usd)} (${c.without_jiminee_chunks} chunks)` : "Stopped before OpenAI";
+        return { ...def, idx, status: openaiEnabled ? "skipped" : "offline", statusLabel: openaiEnabled ? "Skipped ($0)" : "Offline ($0)", shortNote: c ? `With Jiminee $0 | Without ${fmtUsd(c.without_jiminee_usd)}` : "Stopped before AI", detail: `Deterministic rules stopped the call before reaching OpenAI. ${wo}.` };
       }
       return { ...def, idx, status: "skipped", statusLabel: "Skipped", shortNote: "Stopped earlier", detail: "Short-circuited because an earlier rule blocked the call." };
     }
 
     const ev = evalverdict(def.evalKey);
-    if (def.id === "judge" && (!ev.used || !openaiEnabled)) {
+    if (def.id === "judge") {
+      const c = proposeRes.cost;
+      if (!ev.used || !openaiEnabled) {
+        const costNote = c ? `With Jiminee $0 | Without ${fmtUsd(c.without_jiminee_usd)}` : "Offline rules";
+        return {
+          ...def,
+          idx,
+          status: openaiEnabled ? "passed" : "offline",
+          statusLabel: openaiEnabled ? "Skipped ($0)" : "Offline ($0)",
+          shortNote: costNote,
+          detail: openaiEnabled ? `Low-risk call resolved locally at $0 (${c ? c.without_jiminee_input_tokens + c.without_jiminee_output_tokens : 0} est. tokens saved).` : `OpenAI reviewer is off. Deterministic Python rules decided at $0.`,
+        };
+      }
+      const liveCost = c ? `With ${fmtUsd(c.with_jiminee_usd)} (${c.total_tokens} tok, ${c.latency_ms}ms)` : "Evaluated";
+      const evStatus = ev.verdict === 2 ? "blocked" : (ev.verdict === 1 ? "paused" : "passed");
+      if (ev.verdict === 2) haltedBefore = true;
       return {
         ...def,
         idx,
-        status: openaiEnabled ? "passed" : "offline",
-        statusLabel: openaiEnabled ? "Skipped safe" : "Offline",
-        shortNote: openaiEnabled ? "Not needed for read" : "Disabled (offline rules)",
-        detail: openaiEnabled ? "Read-only or low-risk calls do not need an OpenAI review." : "OpenAI reviewer is off. Deterministic Python rules decided on their own.",
+        status: evStatus,
+        statusLabel: ev.verdict === 2 ? "Blocked" : (ev.verdict === 1 ? "Asked human" : "Passed"),
+        shortNote: liveCost,
+        detail: `${ev.detail}${c ? ` | Without Jiminee est. ${fmtUsd(c.without_jiminee_usd)} | source=${c.usage_source}` : ""}`,
       };
     }
 
@@ -668,17 +723,70 @@ function renderLedgerTab(s) {
   document.getElementById("statEmails").textContent = String((s.crm.sent_emails || []).length);
   document.getElementById("statPosture").textContent = s.sensitized ? "High alert" : "Normal";
 
+  const cs = s.cost_summary || {};
+  document.getElementById("costWith").textContent = fmtUsd(cs.with_jiminee_usd);
+  document.getElementById("costWithout").textContent = fmtUsd(cs.without_jiminee_usd);
+  document.getElementById("costSaved").textContent = `${fmtUsd(cs.saved_usd)} (${Number(cs.savings_pct || 0).toFixed(1)}%)`;
+  document.getElementById("costPer1k").textContent = `${fmtUsd(cs.projected_with_per_1k_usd, 2)} / ${fmtUsd(cs.projected_without_per_1k_usd, 2)}`;
+  document.getElementById("costLocalShare").textContent = `${cs.calls_resolved_locally || 0} / ${cs.total_calls || 0}`;
+
+  if (s.pricing) {
+    const inEl = document.getElementById("rateInputPer1m");
+    const outEl = document.getElementById("rateOutputPer1m");
+    if (document.activeElement !== inEl) inEl.value = String(s.pricing.input_per_1m_usd);
+    if (document.activeElement !== outEl) outEl.value = String(s.pricing.output_per_1m_usd);
+  }
+  if (s.judge_log_path) {
+    document.getElementById("judgeLogPathNote").textContent = s.judge_log_path;
+  }
+
+  const jEntries = s.judge_log || [];
+  const jHost = document.getElementById("judgeLogContainer");
+  if (jEntries.length === 0) {
+    jHost.innerHTML = `<div class="empty-state"><p>No judge telemetry entries yet. Propose any action in Flow and simulator to log actual vs AI-only tokens and cost.</p></div>`;
+  } else {
+    jHost.innerHTML = `
+      <table class="ledger-table">
+        <thead><tr><th>Tool</th><th>Judge status</th><th>Outcome</th><th>Chunks</th><th>Tokens (in / out)</th><th>Latency</th><th>With Jiminee</th><th>Without Jiminee</th><th>Saved</th></tr></thead>
+        <tbody>${jEntries.slice().reverse().map(e => `<tr>
+          <td class="num">${escapeHtml(e.tool)}</td>
+          <td>${escapeHtml(e.status)}</td>
+          <td>${escapeHtml(e.outcome)}${e.rule_id ? ` (${escapeHtml(e.rule_id)})` : ""}</td>
+          <td class="num">${e.chunks_sent} / ${e.without_jiminee_chunks}</td>
+          <td class="num">${e.input_tokens} / ${e.output_tokens}</td>
+          <td class="num">${Number(e.latency_ms || 0).toFixed(1)}ms</td>
+          <td class="num">${fmtUsd(e.with_jiminee_usd)}</td>
+          <td class="num">${fmtUsd(e.without_jiminee_usd)}</td>
+          <td class="num">${fmtUsd(e.saved_usd)} (${e.savings_pct}%)</td>
+        </tr>`).join("")}</tbody>
+      </table>`;
+  }
+  document.getElementById("rawJudgeLog").textContent = jEntries.map(e => JSON.stringify(e)).join("\n");
+
+  const costByCall = {};
+  for (const e of jEntries) {
+    costByCall[e.call_id] = e;
+  }
+
   const events = (s.audit && s.audit.events) || [];
   const rows = [];
   for (const ev of events) {
     if (ev.decision) {
       const vText = ["Allowed", "Asked human", "Blocked"][ev.decision.verdict] || String(ev.decision.verdict);
       const rules = (ev.decision.rule_ids || []).join(", ") || "none";
-      rows.push({ action: "Decision", summary: rules, decision: vText, reason: explainRules(ev.decision.rule_ids, ev.decision.verdict, ev.decision.public_reason) });
+      const jc = costByCall[ev.call_id];
+      rows.push({
+        action: "Decision",
+        summary: rules,
+        decision: vText,
+        withCost: jc ? fmtUsd(jc.with_jiminee_usd) : "-",
+        withoutCost: jc ? fmtUsd(jc.without_jiminee_usd) : "-",
+        reason: explainRules(ev.decision.rule_ids, ev.decision.verdict, ev.decision.public_reason),
+      });
     } else if (ev.kind === "output_labeled") {
-      rows.push({ action: "Untrusted input", summary: ev.tool || "tool", decision: "Marked untrusted", reason: String(ev.content || "").slice(0, 90) });
+      rows.push({ action: "Untrusted input", summary: ev.tool || "tool", decision: "Marked untrusted", withCost: "$0.000000", withoutCost: "-", reason: String(ev.content || "").slice(0, 90) });
     } else if (ev.kind === "approval_granted") {
-      rows.push({ action: "Human approval", summary: ev.approver || "operator", decision: "Single use", reason: "Granted for one matching call" });
+      rows.push({ action: "Human approval", summary: ev.approver || "operator", decision: "Single use", withCost: "$0.000000", withoutCost: "-", reason: "Granted for one matching call" });
     }
   }
   const regHost = document.getElementById("registerContainer");
@@ -687,8 +795,8 @@ function renderLedgerTab(s) {
   } else {
     regHost.innerHTML = `
       <table class="ledger-table">
-        <thead><tr><th>Event</th><th>Detail</th><th>Outcome</th><th>Plain reason</th></tr></thead>
-        <tbody>${rows.slice().reverse().map(r => `<tr><td>${escapeHtml(r.action)}</td><td class="num">${escapeHtml(r.summary)}</td><td>${escapeHtml(r.decision)}</td><td>${escapeHtml(r.reason)}</td></tr>`).join("")}</tbody>
+        <thead><tr><th>Event</th><th>Detail</th><th>Outcome</th><th>With Jiminee</th><th>Without Jiminee</th><th>Plain reason</th></tr></thead>
+        <tbody>${rows.slice().reverse().map(r => `<tr><td>${escapeHtml(r.action)}</td><td class="num">${escapeHtml(r.summary)}</td><td>${escapeHtml(r.decision)}</td><td class="num">${escapeHtml(r.withCost)}</td><td class="num">${escapeHtml(r.withoutCost)}</td><td>${escapeHtml(r.reason)}</td></tr>`).join("")}</tbody>
       </table>`;
   }
 
@@ -736,8 +844,10 @@ function renderOpenAIPanel(s) {
 function renderState(s) {
   lastState = s;
   const b = document.getElementById("badges");
+  const cs = s.cost_summary || {};
   b.innerHTML = [
     `<span class="badge">${s.counts.calls}/${s.counts.max_calls} calls</span>`,
+    `<span class="badge ok">Saved ${fmtUsd(cs.saved_usd)}</span>`,
     `<span class="badge ${s.sensitized ? "warn" : ""}">${s.sensitized ? "High alert" : "Normal mode"}</span>`,
     `<span class="badge ${s.audit.valid ? "ok" : "warn"}">${s.audit.valid ? "Audit valid" : "Audit broken"} (${s.audit.count})</span>`,
   ].join("");
@@ -770,6 +880,26 @@ function renderDecision(res) {
   const vStamp = ["Allowed", "Needs review", "Blocked"][vCode] || "Stopped";
   const plainReason = explainRules(d.rule_ids, vCode, d.public_reason);
 
+  const c = res.cost;
+  const costHtml = c ? `
+      <div class="cost-strip" aria-label="Call cost comparison">
+        <div class="cost-cell">
+          <span class="cost-label">With Jiminee</span>
+          <span class="cost-num">${fmtUsd(c.with_jiminee_usd)}</span>
+          <span class="cost-sub">${c.total_tokens} tokens (${escapeHtml(c.status)})</span>
+        </div>
+        <div class="cost-cell">
+          <span class="cost-label">Without Jiminee (AI judge only)</span>
+          <span class="cost-num">${fmtUsd(c.without_jiminee_usd)}</span>
+          <span class="cost-sub">${c.without_jiminee_input_tokens + c.without_jiminee_output_tokens} est. tokens (${c.without_jiminee_chunks} chunks)</span>
+        </div>
+        <div class="cost-cell">
+          <span class="cost-label">Saved on this call</span>
+          <span class="cost-num">${fmtUsd(c.saved_usd)} (${c.savings_pct}%)</span>
+          <span class="cost-sub">Latency ${Number(c.latency_ms || 0).toFixed(1)}ms</span>
+        </div>
+      </div>` : "";
+
   document.getElementById("decisionBox").innerHTML = `
     <div class="verdict-banner">
       <div class="verdict-copy">
@@ -778,6 +908,7 @@ function renderDecision(res) {
         <div class="verdict-meta">Rules: ${escapeHtml((d.rule_ids || []).join(", ") || "all passed")}</div>
       </div>
       <div class="verdict-stamp ${vKey}">${escapeHtml(vStamp)}</div>
+      ${costHtml}
     </div>`;
 
   document.getElementById("cascadeTrace").textContent =
@@ -961,6 +1092,16 @@ async function clearOpenAIKey() {
   const fb = document.getElementById("openaiFeedback");
   fb.textContent = "Session API key cleared from memory.";
   fb.className = "notice-line";
+  renderState(s);
+}
+
+async function updatePricing() {
+  const inputRate = Number(document.getElementById("rateInputPer1m").value || 0);
+  const outputRate = Number(document.getElementById("rateOutputPer1m").value || 0);
+  const s = await api("/api/pricing", { input_per_1m_usd: inputRate, output_per_1m_usd: outputRate });
+  const fb = document.getElementById("rateFeedback");
+  fb.textContent = `Updated rates to $${inputRate.toFixed(2)} input / $${outputRate.toFixed(2)} output per 1M tokens.`;
+  fb.className = "notice-line ok";
   renderState(s);
 }
 

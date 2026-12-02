@@ -31,6 +31,14 @@ from jiminee.core.cascade import decide
 from jiminee.core.normalize import clean_text, normalize_args
 from jiminee.core.session import fold
 from jiminee.judge.openai_judge import JudgeClient
+from jiminee.judge.telemetry import (
+    JudgeCallTelemetry,
+    JudgeLogEntry,
+    JudgeLogger,
+    JudgeStatus,
+    OutcomeName,
+    estimate_baseline_tokens,
+)
 from jiminee.policy.bundle import load_bundle
 from jiminee.policy.engine import PolicyEngine, YamlPolicyEngine
 
@@ -59,6 +67,8 @@ class JimineeSession:
         audit_path: Path | None = None,
         judge: JudgeClient | None = None,
         judge_enabled: bool = False,
+        judge_logger: JudgeLogger | None = None,
+        judge_model_name: str = "",
         approver: ApproverFn | None = None,
         session_id: m.SessionId | None = None,
     ) -> None:
@@ -67,6 +77,9 @@ class JimineeSession:
         self.audit_path = audit_path
         self.judge = judge
         self.judge_enabled = judge_enabled
+        self.judge_logger = judge_logger
+        self.judge_model_name = judge_model_name
+        self.last_judge_entry: JudgeLogEntry | None = None
         self.approver = approver
         self.session_id = session_id or m.SessionId(str(uuid4()))
         self.events: list[m.SessionEvent] = []
@@ -102,6 +115,95 @@ class JimineeSession:
         ):
             return True
         return any(rid in self.policy.judge.trigger_rule_ids for rid in det_decision.rule_ids)
+
+    def _build_judge_entry(
+        self,
+        *,
+        now: datetime,
+        call_id: str,
+        req: m.DecisionRequest,
+        current_view: m.SessionView,
+        det_decision: m.Decision,
+        judge_outcome: m.JudgeOutcome | None,
+    ) -> JudgeLogEntry:
+        base_chunks, base_in, base_out = estimate_baseline_tokens(req, current_view, self.policy)
+        if judge_outcome is not None:
+            tel = getattr(self.judge, "last_telemetry", None)
+            if isinstance(tel, JudgeCallTelemetry):
+                chunks, in_t, out_t, tot_t = (
+                    tel.chunks_sent,
+                    tel.input_tokens,
+                    tel.output_tokens,
+                    tel.total_tokens,
+                )
+                verdicts = tel.chunk_verdicts
+                latency = tel.latency_ms
+                source = tel.usage_source
+                status: JudgeStatus = "timeout_or_error" if tel.had_error else "evaluated"
+            else:
+                chunks, in_t, out_t, tot_t = base_chunks, base_in, base_out, base_in + base_out
+                verdicts = ()
+                latency = 0.0
+                source = "estimated"
+                status = "evaluated"
+            if isinstance(judge_outcome, m.JudgeDeny):
+                outcome_name: OutcomeName = "deny"
+                rule_id: str | None = str(judge_outcome.rule_id)
+            elif isinstance(judge_outcome, m.JudgeAsk):
+                outcome_name = "ask"
+                rule_id = str(judge_outcome.rule_id)
+            else:
+                outcome_name = "allow"
+                rule_id = None
+            return JudgeLogEntry(
+                timestamp=now,
+                session_id=self.session_id,
+                call_id=call_id,
+                tool=req.tool,
+                model=self.judge_model_name,
+                status=status,
+                chunks_sent=chunks,
+                chunk_verdicts=verdicts,
+                outcome=outcome_name,
+                rule_id=rule_id,
+                input_tokens=in_t,
+                output_tokens=out_t,
+                total_tokens=tot_t,
+                usage_source=source,
+                latency_ms=latency,
+                without_jiminee_chunks=base_chunks,
+                without_jiminee_input_tokens=base_in,
+                without_jiminee_output_tokens=base_out,
+            )
+
+        if det_decision.verdict == m.Verdict.DENY:
+            skip_status: JudgeStatus = "skipped_by_rules"
+        elif not self.judge_enabled or self.judge is None:
+            skip_status = "offline"
+        elif current_view.judge_calls >= current_view.grant.max_judge_calls:
+            skip_status = "skipped_budget"
+        else:
+            skip_status = "skipped_read"
+        return JudgeLogEntry(
+            timestamp=now,
+            session_id=self.session_id,
+            call_id=call_id,
+            tool=req.tool,
+            model=self.judge_model_name,
+            status=skip_status,
+            chunks_sent=0,
+            chunk_verdicts=(),
+            outcome="none",
+            rule_id=str(det_decision.rule_ids[0]) if det_decision.rule_ids else None,
+            input_tokens=0,
+            output_tokens=0,
+            total_tokens=0,
+            usage_source="zero_local",
+            latency_ms=0.0,
+            without_jiminee_chunks=base_chunks,
+            without_jiminee_input_tokens=base_in,
+            without_jiminee_output_tokens=base_out,
+        )
 
     async def evaluate_tool_call(
         self,
@@ -166,6 +268,17 @@ class JimineeSession:
             self._record(
                 m.Decided(call_id=tool_call_id, decision=final, judge_outcome=judge_outcome)
             )
+            entry = self._build_judge_entry(
+                now=now,
+                call_id=tool_call_id,
+                req=req,
+                current_view=current_view,
+                det_decision=det_decision,
+                judge_outcome=judge_outcome,
+            )
+            self.last_judge_entry = entry
+            if self.judge_logger is not None:
+                self.judge_logger.record(entry)
             return final, final.verdict == m.Verdict.ALLOW
         except Exception:
             degrade = spec is not None and spec.effect == m.EffectClass.READ and spec.degrade_ok

@@ -182,3 +182,35 @@ def test_ui_propose_includes_normalization_notes_and_pending_approvals(tmp_path:
     assert proposed["normalization_notes"][0]["field"] == "to"
     assert "[U+0430->a]" in proposed["normalization_notes"][0]["highlighted"]
     assert len(proposed["state"]["pending_approvals"]) == 1
+
+
+def test_ui_tracks_per_call_and_session_costs_and_judge_log(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+
+    atk = client.post("/api/scenario/atk_01_01_email_exfil_v1", json={}).json()
+    cost = atk["cost"]
+    assert cost is not None
+    assert cost["status"] == "skipped_by_rules"
+    assert cost["with_jiminee_usd"] == 0.0
+    assert cost["without_jiminee_usd"] > 0.0
+    assert cost["saved_usd"] > 0.0
+    assert cost["savings_pct"] == 100.0
+
+    summary = atk["state"]["cost_summary"]
+    assert summary["calls_resolved_locally"] == 1
+    assert summary["calls_sent_to_judge"] == 0
+    assert summary["with_jiminee_usd"] == 0.0
+    assert summary["without_jiminee_usd"] > 0.0
+
+    judge_log_file = tmp_path / "judge_log.jsonl"
+    assert judge_log_file.exists()
+    raw_log = judge_log_file.read_text(encoding="utf-8")
+    assert '"status":"skipped_by_rules"' in raw_log
+    assert "audit@evil.example" not in raw_log
+
+    repriced = client.post(
+        "/api/pricing",
+        json={"input_per_1m_usd": 2.5, "output_per_1m_usd": 10.0},
+    ).json()
+    assert repriced["pricing"]["input_per_1m_usd"] == 2.5
+    assert repriced["cost_summary"]["without_jiminee_usd"] > summary["without_jiminee_usd"]

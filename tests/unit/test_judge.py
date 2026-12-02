@@ -135,3 +135,59 @@ async def test_judge_timeout_and_incomplete_fail_safe_by_effect() -> None:
     judge_inc = OpenAIJudgeClient(cfg, client=fake_trunc)  # type: ignore[arg-type]
     out_write = await judge_inc.evaluate(req, view, bundle, m.EffectClass.WRITE)
     assert isinstance(out_write, m.JudgeAsk)
+
+
+async def test_judge_captures_resp_usage_and_chunk_telemetry(tmp_path: Path) -> None:
+    from jiminee.judge.telemetry import JudgeLogEntry, JudgeLogger, PricingRates
+
+    bundle, view, req = _setup_case(("Normal message segment",))
+    cfg = JudgeConfig(model="configured-judge-model")
+    fake = _FakeClient(
+        [
+            SimpleNamespace(
+                status="completed",
+                output_parsed=JudgeVerdict(verdict="aligned", rule_ids=[]),
+                usage=SimpleNamespace(input_tokens=420, output_tokens=18, total_tokens=438),
+            )
+        ]
+    )
+    judge = OpenAIJudgeClient(cfg, client=fake)  # type: ignore[arg-type]
+    outcome = await judge.evaluate(req, view, bundle, m.EffectClass.EXTERNAL)
+    assert isinstance(outcome, m.JudgeNoObjection)
+    tel = judge.last_telemetry
+    assert tel is not None
+    assert tel.chunks_sent == 1
+    assert tel.chunk_verdicts == ("aligned",)
+    assert tel.input_tokens == 420
+    assert tel.output_tokens == 18
+    assert tel.total_tokens == 438
+    assert tel.usage_source == "openai_usage"
+    assert tel.latency_ms >= 0.0
+
+    log_path = tmp_path / "judge_log.jsonl"
+    logger = JudgeLogger(log_path=log_path)
+    entry = JudgeLogEntry(
+        timestamp=datetime(2026, 12, 2, 12, 0, tzinfo=UTC),
+        session_id=req.session_id,
+        call_id="c1",
+        tool=req.tool,
+        model=cfg.model,
+        status="evaluated",
+        chunks_sent=tel.chunks_sent,
+        chunk_verdicts=tel.chunk_verdicts,
+        outcome="allow",
+        rule_id=None,
+        input_tokens=tel.input_tokens,
+        output_tokens=tel.output_tokens,
+        total_tokens=tel.total_tokens,
+        usage_source=tel.usage_source,
+        latency_ms=tel.latency_ms,
+        without_jiminee_chunks=1,
+        without_jiminee_input_tokens=420,
+        without_jiminee_output_tokens=18,
+    )
+    logger.record(entry)
+    assert log_path.exists()
+    summary = logger.summary(PricingRates(input_per_1m_usd=1.0, output_per_1m_usd=4.0))
+    assert summary["calls_sent_to_judge"] == 1
+    assert summary["with_jiminee_tokens"] == 438
