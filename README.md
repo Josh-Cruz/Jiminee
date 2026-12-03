@@ -84,7 +84,11 @@ uv sync --python 3.12
 uv run jiminee ui
 ```
 
-Opening `http://127.0.0.1:8787` lets you run a full workday simulation, watch the 12-step visual check pipeline, toggle watch-only mode, compare With Jiminee vs Without Jiminee costs, and inspect the hash-chained audit log.
+Opening `http://127.0.0.1:8787` opens the local playground:
+
+- **Guided presets and scenario briefs:** Starts with a 3-step overview, office story presets (`Sneaky inbox scam`, `Normal workday email`, `Fake look-alike email`, `Secret canary trap`, and `Multi-step workday`), a custom scenario drawer, and a **Scenario brief** explaining what happens and what Jiminee protects against.
+- **4-column step-through debugger:** Watch an AI request move across `You`, `Your AI assistant`, `Jiminee`, and `Company email and CRM` with `Play`, `Pause`, `Step back`, `Step next`, `Replay`, `Compare without Jiminee`, a live plain-English step breakdown (`What your AI sees` vs `What Jiminee sees`), 5 zoomed-out Jiminee stages, and an expandable **12-check visual pipeline**.
+- **Approvals, audit ledger, and admin proof:** Review flagged actions in **Waiting on you**, inspect `judge_log.jsonl` and the SHA-256 tamper-evident audit chain in **Activity and savings**, or run the 40-scenario scorecard, 1-byte tamper test, optional OpenAI reviewer toggle, pre-output leak filter, and 30 policy fixtures in **Admin and tests**.
 
 Other local commands run offline without an API key.
 
@@ -94,6 +98,12 @@ uv run jiminee policy test
 uv run jiminee eval --offline
 uv run jiminee eval --replay tests/fixtures/sample_run/
 ```
+
+## How safety-check costs work
+
+- **Your main AI assistant bill stays separate.** Reading emails and drafting tool calls still costs whatever your LLM provider charges, with or without Jiminee.
+- **Layer 1 runs locally at $0.** Fast Python rules catch clear scams, spoofed Unicode characters, secret canary codes, and read-only lookups in under a millisecond using zero extra tokens.
+- **Layer 2 is optional and targeted.** When you enable the OpenAI second-opinion reviewer, it only runs on gray-area external actions that pass Layer 1. The UI compares that safety-check cost against an **AI-only guardrail** that would send every tool call to an LLM judge.
 
 ## What Jiminee does not claim
 

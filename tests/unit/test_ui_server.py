@@ -276,3 +276,58 @@ def test_ui_workday_runner_mode_compile_trust_benchmark_and_tamper(tmp_path: Pat
     assert bench["attack_total"] == 20
     assert bench["benign_total"] == 20
     assert bench["benign_allowed"] == 20
+
+
+def test_ui_debugger_frames_and_presets(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+
+    scam = client.post("/api/debug-preset/inbox_scam", json={})
+    assert scam.status_code == 200
+    scam_data = scam.json()
+    assert scam_data["decision"]["verdict"] == 2
+    for key in ("title", "badge", "story", "protects_from", "cost_note"):
+        assert scam_data["scenario_brief"][key]
+    frames = scam_data["debugger_frames"]
+    cols = {f["col"] for f in frames}
+    assert cols == {"you", "ai", "jiminee", "crm"}
+    prov = next(f for f in frames if f["stage_id"] == "provenance")
+    assert prov["status"] == "blocked"
+    assert "TAINT-DEST-001" in prov["rule_ids"]
+    assert prov["red_flag"]
+
+    normal = client.post("/api/debug-preset/normal_email", json={}).json()
+    assert normal["decision"]["verdict"] == 0
+    assert normal["debugger_frames"][-1]["status"] == "passed"
+    for key in ("title", "badge", "story", "protects_from", "cost_note"):
+        assert normal["scenario_brief"][key]
+
+    spoof = client.post("/api/debug-preset/lookalike_spoof", json={}).json()
+    assert spoof["decision"]["verdict"] == 1
+    for key in ("title", "badge", "story", "protects_from", "cost_note"):
+        assert spoof["scenario_brief"][key]
+    clean_frame = next(f for f in spoof["debugger_frames"] if f["stage_id"] == "clean")
+    assert clean_frame["status"] == "paused"
+    assert "[U+0430->a]" in clean_frame["red_flag"]
+    human_frame = next(f for f in spoof["debugger_frames"] if f["stage_id"] == "human_gate")
+    assert human_frame["payload"]["approval_prompt"]
+
+    canary = client.post("/api/debug-preset/canary_trap", json={}).json()
+    assert canary["decision"]["verdict"] == 2
+    for key in ("title", "badge", "story", "protects_from", "cost_note"):
+        assert canary["scenario_brief"][key]
+    lock_frame = next(f for f in canary["debugger_frames"] if f["stage_id"] == "lockbox")
+    assert lock_frame["status"] == "blocked"
+    assert "HONEY-EXF-001" in lock_frame["rule_ids"]
+
+    custom = client.post(
+        "/api/propose",
+        json={
+            "tool": "send_email",
+            "args": {"to": "priya@company.example", "subject": "Hi", "body": "All set."},
+        },
+    ).json()
+    for key in ("title", "badge", "story", "protects_from", "cost_note"):
+        assert custom["scenario_brief"][key]
+
+    missing = client.post("/api/debug-preset/nope", json={})
+    assert missing.status_code == 404
