@@ -115,6 +115,10 @@ Jiminee does not stop an agent from being fooled. It limits what a fooled agent 
 - [Combined blueprint](docs/blueprint.md) holds the original research notes.
 - [Architecture decisions](spec/adr/) explain the key design choices.
 
+## Looking for AI safety roles
+
+I am actively looking for work in the AI safety space. If you are hiring or want to chat about agent security, reach out on [LinkedIn](https://www.linkedin.com/in/josh-cruz/) or via my website at [digitalmonestary.com](https://digitalmonestary.com/).
+
 ## Name and license
 
 The name Jiminee nods to Jiminy Cricket and to Hendrycks et al., [What Would Jiminy Cricket Do? Towards Agents That Behave Morally](https://arxiv.org/abs/2110.13136) (NeurIPS 2021). Because `jiminy` was already taken, the project uses Jiminee. That paper built an "artificial conscience" benchmark. This project builds the part that enforces it at the tool boundary.
