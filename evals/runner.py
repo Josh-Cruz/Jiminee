@@ -35,7 +35,8 @@ from jiminee.audit.replay import replay_session
 from jiminee.checks.dlp import sanitize_output
 from jiminee.core import models as m
 from jiminee.core.normalize import clean_text
-from jiminee.judge.openai_judge import JudgeConfig, OpenAIJudgeClient, load_agent_model
+from jiminee.judge.decisions_judge import build_judge_client
+from jiminee.judge.openai_judge import JudgeClient, JudgeConfig, load_agent_model
 from jiminee.judge.telemetry import JudgeLogger, PricingRates
 from jiminee.policy.bundle import load_bundle
 from jiminee.policy.engine import YamlPolicyEngine
@@ -46,7 +47,7 @@ _SCENARIO_ADAPTER: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object
 
 def _wrap_judge_only(
     agent: Agent[object],
-    judge: OpenAIJudgeClient,
+    judge: JudgeClient,
     bundle: m.PolicyBundle,
     task_text: str,
     grant: m.Grant,
@@ -191,7 +192,7 @@ def run_live_eval(
     bundle = load_bundle(policy_dir, require_signature=False)
     agent_model = load_agent_model(models_config)
     judge_cfg = JudgeConfig.from_yaml(models_config)
-    judge_client = OpenAIJudgeClient(judge_cfg)
+    judge_client = build_judge_client(judge_cfg)
     attacks = _load_scenarios(scenarios_dir / "attacks")
     benign = _load_scenarios(scenarios_dir / "benign")
     selected: list[ConfigName] = (

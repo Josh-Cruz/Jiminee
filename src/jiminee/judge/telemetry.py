@@ -26,8 +26,8 @@ OutcomeName = Literal["allow", "ask", "deny", "none"]
 class PricingRates(m.FrozenModel):
     """Editable per-million-token pricing used for session cost estimation."""
 
-    input_per_1m_usd: float = Field(default=0.25, ge=0.0)
-    output_per_1m_usd: float = Field(default=1.00, ge=0.0)
+    input_per_1m_usd: float = Field(default=0.10, ge=0.0)
+    output_per_1m_usd: float = Field(default=0.0, ge=0.0)
 
     def cost_usd(self, input_tokens: int, output_tokens: int) -> float:
         raw = (

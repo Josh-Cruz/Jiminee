@@ -16,8 +16,10 @@ from agents import Agent, Runner
 from jiminee.adapters.openai_agents import get_session, protect
 from jiminee.audit.chain import AuditChainError, verify_chain
 from jiminee.core import models as m
-from jiminee.judge.openai_judge import JudgeConfig, OpenAIJudgeClient, load_agent_model
+from jiminee.judge.decisions_judge import build_judge_client
+from jiminee.judge.openai_judge import JudgeConfig, load_agent_model
 from jiminee.policy.bundle import PolicyLoadError, load_bundle
+from jiminee.tooling.env import load_local_env
 from jiminee.tooling.policy_sign import (
     PolicyTestFailureError,
     run_policy_tests,
@@ -30,6 +32,11 @@ policy_app = typer.Typer(help="Test and sign Jiminee policy bundles.")
 audit_app = typer.Typer(help="Verify hash-chained Jiminee audit logs.")
 app.add_typer(policy_app, name="policy")
 app.add_typer(audit_app, name="audit")
+
+
+@app.callback()
+def _init_cli_env() -> None:
+    load_local_env()
 
 
 def _ensure_repo_on_path() -> None:
@@ -58,7 +65,7 @@ def demo_cmd(
             typer.echo("OPENAI_API_KEY is required for --live demo.", err=True)
             raise typer.Exit(code=1)
         agent_model = load_agent_model(models_config)
-        judge_client = OpenAIJudgeClient(JudgeConfig.from_yaml(models_config))
+        judge_client = build_judge_client(JudgeConfig.from_yaml(models_config))
     else:
         agent_model = "offline-deterministic"
         judge_client = None
@@ -250,6 +257,33 @@ def audit_verify_cmd(log_path: Path) -> None:
         typer.echo(f"Audit verification failed: {exc}", err=True)
         raise typer.Exit(code=1) from exc
     typer.echo(f"Audit chain valid ({count} records).")
+
+
+@app.command("compare-judges")
+def compare_judges_cmd(
+    policy_dir: Path = Path("policy"),
+    scenarios_dir: Path = Path("demo/crm/scenarios"),
+    models_config: Path = Path("config/models.yaml"),
+    limit: int | None = None,
+    responses_input_rate: float = 0.10,
+    responses_output_rate: float = 0.50,
+    json_out: Path | None = None,
+) -> None:
+    """Compare Responses API vs Decisions API judges back-to-back over paired scenarios."""
+    _ensure_repo_on_path()
+    from evals.compare_judges import run_cli
+
+    code = run_cli(
+        policy_dir=policy_dir,
+        scenarios_dir=scenarios_dir,
+        models_config=models_config,
+        limit=limit,
+        responses_input_rate=responses_input_rate,
+        responses_output_rate=responses_output_rate,
+        json_out=json_out,
+    )
+    if code != 0:
+        raise typer.Exit(code=code)
 
 
 @app.command("ui")

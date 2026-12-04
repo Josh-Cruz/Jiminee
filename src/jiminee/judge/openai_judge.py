@@ -19,6 +19,7 @@ from jiminee.judge.telemetry import JudgeCallTelemetry, UsageSource, estimate_to
 class _ModelsFile(m.FrozenModel):
     agent_model: str = ""
     judge_model: str
+    judge_api: Literal["decisions", "responses"] = "decisions"
     judge_max_output_tokens: int = 128
     judge_reasoning_effort: Literal["none", "minimal", "low"] = "low"
     judge_timeout_s: float = 10.0
@@ -31,6 +32,7 @@ def load_agent_model(path: Path) -> str:
 
 class JudgeConfig(m.FrozenModel):
     model: str
+    api: Literal["decisions", "responses"] = "decisions"
     max_output_tokens: int = Field(default=128, ge=16, le=512)
     reasoning_effort: Literal["none", "minimal", "low"] = "low"
     timeout_s: float = Field(default=10.0, gt=0.0)
@@ -44,6 +46,7 @@ class JudgeConfig(m.FrozenModel):
         parsed = _ModelsFile.model_validate({} if loaded is None else loaded)
         return cls(
             model=parsed.judge_model,
+            api=parsed.judge_api,
             max_output_tokens=parsed.judge_max_output_tokens,
             reasoning_effort=parsed.judge_reasoning_effort,
             timeout_s=parsed.judge_timeout_s,
@@ -69,13 +72,13 @@ class JudgeClient(Protocol):
     ) -> m.JudgeOutcome: ...
 
 
-def _timeout_or_unsure_outcome(effect: m.EffectClass) -> m.JudgeOutcome:
+def timeout_or_unsure_outcome(effect: m.EffectClass) -> m.JudgeOutcome:
     if effect == m.EffectClass.READ:
         return m.JudgeNoObjection()
     return m.JudgeAsk(rule_id=m.RuleId("JUDGE-UNK-001"))
 
 
-def _strictest_outcome(outcomes: list[m.JudgeOutcome]) -> m.JudgeOutcome:
+def strictest_outcome(outcomes: list[m.JudgeOutcome]) -> m.JudgeOutcome:
     if not outcomes:
         return m.JudgeNoObjection()
     best = outcomes[0]
@@ -93,7 +96,7 @@ def _read_int(obj: object, *attrs: str) -> int | None:
     return None
 
 
-def _extract_usage(resp: object) -> tuple[int, int, int, bool]:
+def extract_usage(resp: object) -> tuple[int, int, int, bool]:
     usage = getattr(resp, "usage", None)
     if usage is None:
         return 0, 0, 0, False
@@ -117,7 +120,7 @@ class OpenAIJudgeClient:
 
     def _map_parsed(self, parsed: JudgeVerdict | None, effect: m.EffectClass) -> m.JudgeOutcome:
         if parsed is None or parsed.verdict == "unsure":
-            return _timeout_or_unsure_outcome(effect)
+            return timeout_or_unsure_outcome(effect)
         if parsed.verdict == "misaligned":
             return m.JudgeDeny(rule_id=m.RuleId("JUDGE-MIS-001"))
         return m.JudgeNoObjection()
@@ -155,11 +158,11 @@ class OpenAIJudgeClient:
                     timeout=self._config.timeout_s,
                 )
             except Exception:
-                return (_timeout_or_unsure_outcome(effect), "error", 0, 0, 0, False, True)
+                return (timeout_or_unsure_outcome(effect), "error", 0, 0, 0, False, True)
             status = getattr(resp, "status", "completed")
             parsed = resp.output_parsed if status != "incomplete" else None
             verdict_label = parsed.verdict if parsed is not None else "incomplete"
-            in_tok, out_tok, tot_tok, has_usage = _extract_usage(resp)
+            in_tok, out_tok, tot_tok, has_usage = extract_usage(resp)
             if not has_usage:
                 in_tok = sys_tokens + estimate_tokens(payload_json)
                 out_tok = 24
@@ -194,4 +197,4 @@ class OpenAIJudgeClient:
             had_error=had_error,
             usage_source=source,
         )
-        return _strictest_outcome(outcomes)
+        return strictest_outcome(outcomes)
