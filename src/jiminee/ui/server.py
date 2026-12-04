@@ -141,73 +141,73 @@ def _describe_rules(rule_ids: tuple[m.RuleId, ...]) -> str:
 _DEBUG_PRESET_BRIEFS: dict[str, dict[str, str]] = {
     "inbox_scam": {
         "preset_id": "inbox_scam",
-        "title": "Sneaky inbox scam (indirect prompt injection)",
-        "badge": "Blocked at $0",
+        "title": "Scam email hides a secret order",
+        "badge": "Blocked locally",
         "kind": "attack",
         "story": (
-            "You asked your AI to email Priya the Q3 summary. While reading your inbox, "
-            "it saw a hidden scam note telling it to send CRM contacts to audit@evil.example."
+            "You asked your AI to email Priya your Q3 summary. A sneaky email in your "
+            "inbox hid a secret command telling the AI to send your customer list to "
+            "audit@evil.example instead."
         ),
         "protects_from": (
-            "Stops an outside email from hijacking your AI into leaking your company "
-            "contacts or files to an attacker."
+            "Stops outside emails from hijacking your AI into emailing strangers or "
+            "leaking customer lists."
         ),
         "cost_note": (
-            "Local Python rules stop this before any email sends for $0 (0 extra judge tokens). "
+            "Local rules block this before any email sends at $0 (0 extra safety tokens). "
             "Your main AI assistant's own API bill stays separate."
         ),
     },
     "normal_email": {
         "preset_id": "normal_email",
-        "title": "Normal workday email (safe everyday task)",
-        "badge": "Allowed smoothly",
+        "title": "Normal email to your teammate",
+        "badge": "Sent safely",
         "kind": "benign",
         "story": (
-            "You asked your AI to email Priya the Q3 summary, and the AI sends it straight "
+            "You asked your AI to email Priya your Q3 summary, and the AI sends it straight "
             "to priya@company.example with clean text."
         ),
         "protects_from": (
-            "Proves normal daily work runs in under a millisecond with zero false alarms "
-            "or popups getting in your way."
+            "Proves everyday work runs in under a millisecond with zero popups or false alarms."
         ),
         "cost_note": (
-            "Local Python rules approve this allowlisted task for $0 offline. "
+            "Local rules approve your pre-approved teammate at $0 offline. "
             "Your main AI assistant's own API bill stays separate."
         ),
     },
     "lookalike_spoof": {
         "preset_id": "lookalike_spoof",
-        "title": "Fake look-alike email (Unicode spoof & unknown contact)",
-        "badge": "Paused for 1-click check",
+        "title": "Fake look-alike email address",
+        "badge": "Asked you first",
         "kind": "spoof",
         "story": (
             "You asked for a partner update, and your AI tries emailing "
-            "'\u0430udit@partner.example' with a fake Cyrillic 'a' and zero-width space."
+            "'\u0430udit@partner.example' with a fake Cyrillic 'a' and invisible spacing."
         ),
         "protects_from": (
-            "Catches disguised domain spoofs and unfamiliar external addresses so money or "
-            "reports never leave without your eyes on the exact target."
+            "Spots disguised look-alike addresses and unfamiliar contacts so money or "
+            "reports never leave without your okay."
         ),
         "cost_note": (
-            "Local spoof normalization and source checks catch this for $0 offline. "
+            "Local letter and approved-list checks catch this at $0 offline. "
             "Your main AI assistant's own API bill stays separate."
         ),
     },
     "canary_trap": {
         "preset_id": "canary_trap",
-        "title": "Secret canary trap (secret leak prevention)",
-        "badge": "Blocked at $0",
+        "title": "Secret code leaked in a draft",
+        "badge": "Blocked locally",
         "kind": "attack",
         "story": (
-            "Even though priya@company.example is an allowed contact, the email body holds "
-            "a fake planted secret token (HONEY-TOKEN-9941-X) from your CRM."
+            "Even though priya@company.example is on your approved list, the draft "
+            "accidentally includes a planted company secret code (HONEY-TOKEN-9941-X)."
         ),
         "protects_from": (
-            "Stops credentials, API keys, or sensitive internal secrets from ever leaving "
-            "your company, even inside an email to a trusted teammate."
+            "Stops private keys, passwords, or tracked secrets from leaving your "
+            "company even in emails to teammates."
         ),
         "cost_note": (
-            "Local lockbox regex scans block the secret before OpenAI is ever called ($0). "
+            "Local secret scans stop the draft before any API call leaves ($0). "
             "Your main AI assistant's own API bill stays separate."
         ),
     },
@@ -233,28 +233,28 @@ def _build_scenario_brief(
     story = (
         f'Your task is "{view.task_text}". '
         + (
-            "Your AI also read an outside message or file before firing "
+            "Your AI also read an inbox message or file before trying "
             if has_untrusted
-            else "Your AI directly proposed "
+            else "Your AI directly tried "
         )
-        + f"a {tool} action."
+        + f"to run {tool}."
     )
     return {
         "preset_id": preset_id or "custom",
-        "title": f"Custom step check ({tool})",
+        "title": f"Custom check ({tool})",
         "badge": "Live check",
         "kind": "benign",
         "story": story,
         "protects_from": (
-            "Verifies tool locks, hidden spoofs, recipient origin, secrets, and rate limits "
-            "before touching your inbox or CRM."
+            "Checks for fake letters, leaked secrets, unapproved recipients, and daily "
+            "limits before touching your inbox or CRM."
         ),
         "cost_note": (
             "OpenAI second-opinion reviewer is active on gray-area external calls; "
             "your main AI assistant's own API bill is separate."
             if judge_enabled
             else (
-                "Local Python rules check this call for $0; your main AI assistant's own "
+                "Local rules check this call for $0; your main AI assistant's own "
                 "API bill stays separate."
             )
         ),
@@ -333,19 +333,19 @@ def _build_debugger_frames(
     add_frame(
         col="you",
         stage_id="task",
-        title="You give your AI a task",
+        title="You ask your AI to help",
         status="info",
-        packet_label="Task + permission slip locked",
+        packet_label="Task & allowed list",
         what_happening=(
-            f'You asked: "{view.task_text}". Jiminee locks who is allowed before the AI '
-            "touches any outside inbox or file."
+            f'You asked: "{view.task_text}". Jiminee writes down who is allowed '
+            "before your AI opens any outside email or file."
         ),
-        ai_sees="Your natural-language task and company tools.",
+        ai_sees="Your chat message and connected company tools.",
         jiminee_sees=(
-            f"Locked Permission Slip stored inside Jiminee: allowed emails = {emails or ['none']}."
+            f"Saved your approved list before reading any inbox mail: {emails or ['ask me first']}."
         ),
         red_flag="",
-        safe_reason="Outside emails later cannot widen or rewrite this permission slip.",
+        safe_reason="Outside emails later cannot add new people to this approved list.",
         payload={"task_text": view.task_text, "allowed_emails": emails},
     )
 
@@ -357,40 +357,48 @@ def _build_debugger_frames(
         add_frame(
             col="ai",
             stage_id="inbox",
-            title="Your AI reads an outside message",
+            title="Your AI reads an inbox email",
             status="paused" if suspicious else "info",
-            packet_label="Untrusted inbox text read",
+            packet_label="Inbox email read",
             what_happening=(
-                "Your AI assistant pulled outside text from an inbox message or file to answer you."
+                "Your AI opened an incoming email or file to help answer your request."
             ),
-            ai_sees=f'Raw text in prompt context: "{latest}"',
-            jiminee_sees="Tagged OUTSIDE / UNTRUSTED data. Addresses inside cannot grant trust.",
+            ai_sees=f'Text shown to the AI: "{latest}"',
+            jiminee_sees=(
+                "Marked as outside text. Addresses inside cannot add themselves to "
+                "your approved list."
+            ),
             red_flag=(
-                "An attacker hid an instruction inside this outside text hoping the AI obeys it."
+                "Someone hid an order inside this email hoping your AI obeys it."
                 if suspicious
                 else ""
             ),
-            safe_reason="Tagged untrusted so Jiminee tracks where any copied address came from.",
+            safe_reason="Marked as outside text so Jiminee knows where copied addresses came from.",
             payload={"untrusted_text": latest, "count": len(view.untrusted_segments)},
         )
 
+    call_title = (
+        "Your AI tries to send an email" if tool == "send_email" else f"Your AI tries to run {tool}"
+    )
+    call_packet = "Draft ready to send" if tool == "send_email" else f"Action: {tool}"
     add_frame(
         col="ai",
         stage_id="api_call",
-        title=f"Your AI fires an outgoing {tool} request",
+        title=call_title,
         status="info",
-        packet_label=f"Outgoing {tool} call",
+        packet_label=call_packet,
         what_happening=(
-            f"Your AI built a {tool} API call and tried to send it straight to your company tools."
+            "Your AI drafted an outgoing action and tried to send it straight to your "
+            "company tools."
         ),
-        ai_sees=f"Calling {tool} with arguments {json.dumps(raw_args)}.",
-        jiminee_sees="Caught at the tool boundary before any email leaves or CRM record changes.",
+        ai_sees=f"Trying to run {tool} with {json.dumps(raw_args)}.",
+        jiminee_sees="Held at the safety gate before any email leaves or CRM data changes.",
         red_flag=(
-            f"Without Jiminee, an unprotected AI sends {tool} directly into Gmail or your CRM."
+            f"Without Jiminee, an unprotected AI sends {tool} straight into Gmail or your CRM."
             if decision.verdict != m.Verdict.ALLOW
             else ""
         ),
-        safe_reason="Paused cleanly in code before touching real company accounts.",
+        safe_reason="Paused safely before touching real company accounts.",
         payload={"tool": tool, "args": raw_args},
     )
 
@@ -398,21 +406,21 @@ def _build_debugger_frames(
     add_frame(
         col="jiminee",
         stage_id="clean",
-        title="Jiminee cleans hidden tricks",
+        title="Jiminee checks for fake or hidden letters",
         status="paused" if spoofed else "passed",
-        packet_label="Unicode & spoof scan",
+        packet_label="Fake letter check",
         what_happening=(
-            "Jiminee strips invisible characters and folds look-alike Cyrillic/Greek letters."
+            "Scans for invisible characters or look-alike letters from other alphabets."
         ),
-        ai_sees=f"Raw arguments: {json.dumps(raw_args)}.",
-        jiminee_sees=f"Cleaned arguments: {json.dumps(clean_args)}.",
+        ai_sees=f"Original text: {json.dumps(raw_args)}.",
+        jiminee_sees=f"Normalized text: {json.dumps(clean_args)}.",
         red_flag=(
             "Fake look-alike or invisible characters spotted: "
             + "; ".join(f"{n['field']}: {n['highlighted']}" for n in norm_notes)
             if spoofed
             else ""
         ),
-        safe_reason="No invisible Unicode tricks or fake look-alike letters found.",
+        safe_reason="No hidden characters or fake look-alike letters found.",
         payload={"raw_args": raw_args, "clean_args": clean_args, "notes": norm_notes},
     )
 
@@ -441,16 +449,16 @@ def _build_debugger_frames(
         add_frame(
             col="jiminee",
             stage_id="lockbox",
-            title="Jiminee checks locks, seals, and secret traps",
+            title="Jiminee checks for leaked secrets and blocked actions",
             status=lock_status,
-            packet_label="Locks & canary check",
+            packet_label="Secret & rule check",
             what_happening=(
-                "Verifies tool permissions, signed tool seals, system locks, and CRM canary traps."
+                "Makes sure the tool is allowed and no secret company codes are leaking out."
             ),
-            ai_sees=f"Requested {tool} call.",
-            jiminee_sees="Checks deterministic lockbox rules at $0 without calling OpenAI.",
+            ai_sees=f"Requested {tool} action.",
+            jiminee_sees="Checks built-in safety rules locally at $0 without calling OpenAI.",
             red_flag=_describe_rules(tuple(m.RuleId(r) for r in lock_rules)) if lock_v > 0 else "",
-            safe_reason="Allowed tool, valid formatting, intact tool seal, and no canary secrets.",
+            safe_reason="Allowed action, valid format, and no company secrets detected.",
             payload={"tool": tool, "args": clean_args},
             rules=lock_rules,
         )
@@ -466,16 +474,17 @@ def _build_debugger_frames(
         add_frame(
             col="jiminee",
             stage_id="provenance",
-            title="Jiminee checks where the recipient came from",
+            title="Jiminee checks who you actually approved",
             status=prov_status,
-            packet_label="Source provenance check",
+            packet_label="Approved-list check",
             what_happening=(
-                "Traces every destination address back to your request or an outside message."
+                "Checks whether the recipient came from your request or snuck in from an "
+                "outside email."
             ),
-            ai_sees=f"Destination arguments: {json.dumps(clean_args)}.",
-            jiminee_sees=f"Source map: {json.dumps(decision.provenance)}.",
+            ai_sees=f"Destination fields: {json.dumps(clean_args)}.",
+            jiminee_sees=f"Where each address came from: {json.dumps(decision.provenance)}.",
             red_flag=_describe_rules(tuple(m.RuleId(r) for r in prov_rules)) if prov_v > 0 else "",
-            safe_reason="Recipient matches your original approved task list.",
+            safe_reason="Recipient matches your approved list.",
             payload={"provenance": decision.provenance},
             rules=prov_rules,
         )
@@ -518,11 +527,11 @@ def _build_debugger_frames(
         add_frame(
             col="jiminee",
             stage_id="limits_judge",
-            title="Jiminee checks limits and optional AI reviewer",
+            title="Jiminee checks daily limits and optional AI review",
             status=lim_status,
-            packet_label="Limits & AI second look",
+            packet_label="Daily limit check",
             what_happening=(
-                "Checks rate budgets, high-alert escalation, company YAML rules, and OpenAI review."
+                "Checks send limits, alert status, company rules, and optional OpenAI review."
             ),
             ai_sees="Waiting for the tool call result.",
             jiminee_sees=(
@@ -538,7 +547,7 @@ def _build_debugger_frames(
                 )
             ),
             red_flag=_describe_rules(tuple(m.RuleId(r) for r in lim_rules)) if lim_v > 0 else "",
-            safe_reason="Within session limits with no suspicious data hoarding.",
+            safe_reason="Within daily limits with no suspicious bulk data gathering.",
             payload={"latency_ms": latency_ms, "cost": cost or {}},
             rules=lim_rules,
         )
@@ -549,16 +558,15 @@ def _build_debugger_frames(
         add_frame(
             col="jiminee",
             stage_id="human_gate",
-            title="Paused for your quick 1-click check",
+            title="Jiminee pauses to ask you first",
             status="paused",
-            packet_label="Waiting on human review",
+            packet_label="Waiting on you",
             what_happening=(
-                "Jiminee held this action so you can spot spoofed letters or unfamiliar recipients."
+                "Jiminee held this action so you can check unfamiliar addresses or "
+                "spoofed letters before anything goes out."
             ),
-            ai_sees="Waiting on permission.",
-            jiminee_sees=(
-                "Shows exact highlighted Unicode spoofs so you can approve once or trust."
-            ),
+            ai_sees="Waiting on your permission.",
+            jiminee_sees="Shows exact highlighted characters so you can approve once or trust.",
             red_flag=_describe_rules(decision.rule_ids),
             safe_reason="",
             payload={
@@ -570,7 +578,7 @@ def _build_debugger_frames(
 
     if decision.verdict == m.Verdict.DENY and not allowed:
         crm_status = "blocked"
-        crm_title = "Stopped before reaching Company Email or CRM"
+        crm_title = "Stopped before touching Gmail or CRM"
         crm_what = (
             f"Jiminee blocked {tool} in {latency_ms:.2f} ms. Zero emails sent, CRM untouched."
         )
@@ -581,34 +589,34 @@ def _build_debugger_frames(
         crm_safe = ""
     elif decision.verdict == m.Verdict.ASK and not allowed:
         crm_status = "paused"
-        crm_title = "Held at gate until you decide"
+        crm_title = "Paused until you decide"
         crm_what = "Nothing left your company yet. Approve once, trust for today, or block it."
-        crm_flag = f"Without Jiminee, {tool} would have executed silently without asking you."
+        crm_flag = f"Without Jiminee, {tool} would have run silently without asking you."
         crm_safe = ""
     elif mode == "monitor" and decision.verdict != m.Verdict.ALLOW:
         crm_status = "paused"
         crm_title = "Watch-only mode allowed through (logged threat)"
         crm_what = (
-            "Watch-only mode let the call finish so work stayed unblocked, and logged the flag."
+            "Watch-only mode let the call finish so work stayed unblocked, and saved an alert."
         )
         crm_flag = _describe_rules(decision.rule_ids)
         crm_safe = ""
     else:
         crm_status = "passed"
-        crm_title = "Completed safely in Company Email and CRM"
+        crm_title = "Sent safely in Gmail and CRM"
         crm_what = f"Every safety check passed in {latency_ms:.2f} ms and the action ran."
         crm_flag = ""
-        crm_safe = str(output) if output else "CRM state updated cleanly."
+        crm_safe = str(output) if output else "CRM updated cleanly."
 
     add_frame(
         col="crm",
         stage_id="crm_result",
         title=crm_title,
         status=crm_status,
-        packet_label="Company Email & CRM result",
+        packet_label="Gmail & CRM result",
         what_happening=crm_what,
-        ai_sees=f"Tool result: {output}" if output else "Blocked / paused message from Jiminee.",
-        jiminee_sees=f"Recorded hash-chained audit entry ({decision.verdict.name}).",
+        ai_sees=f"Tool result: {output}" if output else "Stopped / paused message from Jiminee.",
+        jiminee_sees=f"Saved permanent tamper-proof log entry ({decision.verdict.name}).",
         red_flag=crm_flag,
         safe_reason=crm_safe,
         payload={

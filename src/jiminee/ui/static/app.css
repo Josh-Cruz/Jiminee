@@ -1240,7 +1240,13 @@ textarea:disabled {
   transition: border-color var(--dur-micro) var(--ease-out), opacity var(--dur-short) var(--ease-out);
 }
 
+.actor-stage.has-focus .actor-col:not(.is-active) {
+  opacity: 0.62;
+}
+
 .actor-col.is-active {
+  opacity: 1;
+  border-width: 2px;
   border-color: var(--color-ink);
   box-shadow: var(--edge-stock), var(--cast-stock-lift);
 }
@@ -1255,6 +1261,22 @@ textarea:disabled {
 
 .actor-col.is-passed {
   border-color: var(--color-success);
+}
+
+.active-pill {
+  display: none;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--color-board);
+  color: var(--color-board-type);
+  white-space: nowrap;
+}
+
+.actor-col.is-active .active-pill {
+  display: inline-flex;
+  align-items: center;
 }
 
 .actor-col-head {
@@ -1396,7 +1418,7 @@ textarea:disabled {
   color: var(--color-success);
 }
 
-/* Breakdown panel under 4 columns */
+/* Breakdown panel spotlight */
 .breakdown-card {
   background-color: var(--color-cotton);
   background-image: var(--tex-cotton);
@@ -1409,11 +1431,17 @@ textarea:disabled {
   gap: var(--space-md);
 }
 
+.breakdown-lead {
+  font-size: var(--text-lg);
+  color: var(--color-ink);
+  line-height: 1.4;
+}
+
 .breakdown-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-md);
-  padding-top: var(--space-sm);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-lg);
+  padding-top: var(--space-md);
   border-top: var(--rule-hair) solid var(--color-rule);
 }
 
@@ -1437,6 +1465,15 @@ textarea:disabled {
 .breakdown-col p {
   font-size: var(--text-sm);
   color: var(--color-ink-2);
+  line-height: 1.5;
+}
+
+.breakdown-foot {
+  padding-top: var(--space-xs);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  font-family: var(--font-outlier);
+  font-size: var(--text-xs);
+  color: var(--color-muted);
 }
 
 .breakdown-flag {
@@ -1454,6 +1491,178 @@ textarea:disabled {
   background: color-mix(in oklch, var(--color-success) 8%, var(--color-paper));
   color: var(--color-success);
   font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+/* Clear vertical rhythm, TurboTax studio stage, step rail, and chat bubbles */
+section[role="tabpanel"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+}
+
+.setup-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.studio-stage {
+  background-color: var(--color-desk);
+  background-image: var(--tex-desk);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  border-radius: var(--radius-card);
+  padding: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.btn-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.step-rail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.step-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-height: 30px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-pill);
+  border: var(--rule-hair) solid var(--color-rule-2);
+  background: var(--color-paper);
+  color: var(--color-ink-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+}
+
+.step-dot:hover {
+  border-color: var(--color-ink-2);
+}
+
+.step-dot:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  transition: none;
+}
+
+.step-dot-num {
+  font-family: var(--font-outlier);
+  font-weight: 600;
+}
+
+.step-dot.is-current {
+  background: var(--color-board);
+  color: var(--color-board-type);
+  border-color: var(--color-board);
+}
+
+.step-dot.is-passed {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.step-dot.is-blocked {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.step-dot.is-paused {
+  border-color: var(--color-paid);
+  color: var(--color-paid);
+}
+
+.step-dot.is-current.is-blocked {
+  background: var(--color-error);
+  color: var(--color-board-type);
+  border-color: var(--color-error);
+}
+
+.step-dot.is-current.is-paused {
+  background: var(--color-paid);
+  color: var(--color-board-type);
+  border-color: var(--color-paid);
+}
+
+.step-dot.is-current.is-passed {
+  background: var(--color-success);
+  color: var(--color-board-type);
+  border-color: var(--color-success);
+}
+
+.chat-bubble {
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.chat-bubble.user {
+  background: color-mix(in oklch, var(--color-accent) 12%, var(--color-paper));
+  border-bottom-right-radius: var(--space-3xs);
+}
+
+.chat-bubble.incoming {
+  border-left: var(--space-2xs) solid var(--color-rule-2);
+}
+
+.chat-bubble.incoming.warn {
+  background: color-mix(in oklch, var(--color-error) 8%, var(--color-paper));
+  border-left-color: var(--color-error);
+}
+
+.chat-bubble.outgoing {
+  border-left: var(--space-2xs) solid var(--color-ink-2);
+}
+
+.draft-row {
+  display: flex;
+  gap: var(--space-xs);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.draft-key {
+  min-width: 56px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.draft-val {
+  color: var(--color-ink);
+  word-break: break-word;
+}
+
+.approved-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.approved-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklch, var(--color-success) 12%, var(--color-paper));
+  color: var(--color-success);
+  font-family: var(--font-outlier);
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
@@ -1535,8 +1744,8 @@ textarea:disabled {
 
 .scenario-brief-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-md);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-lg);
   padding-top: var(--space-xs);
   border-top: var(--rule-hair) solid var(--color-rule);
 }
@@ -1582,5 +1791,9 @@ textarea:disabled {
   .how-step + .how-step {
     border-left: none;
     border-top: var(--rule-hair) solid var(--color-rule);
+  }
+
+  .studio-stage {
+    padding: var(--space-md);
   }
 }

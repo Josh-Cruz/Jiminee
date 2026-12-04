@@ -86,8 +86,8 @@ uv run jiminee ui
 
 Opening `http://127.0.0.1:8787` opens the local playground:
 
-- **Guided presets and scenario briefs:** Starts with a 3-step overview, office story presets (`Sneaky inbox scam`, `Normal workday email`, `Fake look-alike email`, `Secret canary trap`, and `Multi-step workday`), a custom scenario drawer, and a **Scenario brief** explaining what happens and what Jiminee protects against.
-- **4-column step-through debugger:** Watch an AI request move across `You`, `Your AI assistant`, `Jiminee`, and `Company email and CRM` with `Play`, `Pause`, `Step back`, `Step next`, `Replay`, `Compare without Jiminee`, a live plain-English step breakdown (`What your AI sees` vs `What Jiminee sees`), 5 zoomed-out Jiminee stages, and an expandable **12-check visual pipeline**.
+- **Guided presets and scenario briefs:** Starts with a 3-step overview, everyday office scenarios (`Scam email`, `Normal email`, `Fake look-alike email`, `Leaked secret code`, and `Multi-step workday`), a custom scenario drawer, and a **Scenario brief** explaining the story, what Jiminee prevents, and safety-check cost.
+- **Interactive step-through studio:** Step across `1. You (Claude Code / ChatGPT)`, `2. Your AI`, `3. Jiminee`, and `4. Gmail & CRM` with media playback controls (`Play`, `Pause`, `Back`, `Next`, `Replay`), a clickable step progress rail, spotlight highlighting on the active column, chat and email draft cards instead of raw JSON, a live `What your AI thinks` vs `What Jiminee checks` breakdown, 5 plain-English checks (`Check for fake letters`, `Block leaked secrets`, `Check who you allowed`, `Check daily limits`, `Ask you first`), `Compare without Jiminee`, and an expandable **12-check technical pipeline**.
 - **Approvals, audit ledger, and admin proof:** Review flagged actions in **Waiting on you**, inspect `judge_log.jsonl` and the SHA-256 tamper-evident audit chain in **Activity and savings**, or run the 40-scenario scorecard, 1-byte tamper test, optional OpenAI reviewer toggle, pre-output leak filter, and 30 policy fixtures in **Admin and tests**.
 
 Other local commands run offline without an API key.
