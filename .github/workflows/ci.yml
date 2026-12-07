@@ -40,6 +40,11 @@ jobs:
       - name: Policy regression suite
         run: uv run jiminee policy test
 
+      - name: OWASP Agentic Top 10 baseline check
+        env:
+          OPENAI_API_KEY: ""
+        run: uv run jiminee eval --owasp
+
       - name: Offline replay benchmark check
         env:
           OPENAI_API_KEY: ""

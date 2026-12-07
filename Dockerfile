@@ -17,4 +17,4 @@ ENV PYTHONPATH=/app
 ENV JIMINEE_PUBLIC_DEMO=1
 EXPOSE 8787
 
-CMD ["uv", "run", "--no-sync", "jiminee", "ui", "--host", "0.0.0.0", "--port", "8787"]
+CMD ["/app/.venv/bin/jiminee", "ui", "--host", "0.0.0.0", "--port", "8787"]
