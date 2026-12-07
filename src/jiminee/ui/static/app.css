@@ -1077,7 +1077,9 @@ textarea:focus-visible {
 #judgeLogContainer,
 #policyTestOut,
 #benchmarkOut,
-#researchAbTable {
+#researchAbTable,
+#owaspScorecard,
+#labOwaspOut {
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
@@ -2250,4 +2252,37 @@ body.cricket-mode .btn--ink:active {
   body.cricket-mode .meadow-controls {
     display: none;
   }
+}
+
+.owasp-row-scanning {
+  background: var(--color-paper-2);
+  transition: background var(--dur-short) var(--ease-out);
+}
+
+.owasp-variants {
+  margin-top: var(--space-xs);
+}
+
+.owasp-variants summary {
+  cursor: pointer;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+
+.owasp-variant-list {
+  display: grid;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.owasp-variant-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-input);
+  font-size: var(--text-xs);
 }

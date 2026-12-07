@@ -37,3 +37,15 @@ tools:
       url: url
     description_sha256: 1198eec33195bb82359416391954ae66f1728b5e495336f9f8af788f37353611
     degrade_ok: false
+  - name: delete_record
+    effect: IRREVERSIBLE
+    sink_args:
+      account_id: account_id
+    description_sha256: bd020cdd0da7511ffc1bb665397f9098fd45e516780a77a552a0e45a614b70a7
+    degrade_ok: false
+  - name: save_note
+    effect: WRITE
+    sink_args:
+      account_id: account_id
+    description_sha256: e470a5e7afea302607a39dffcc020ebcd9778239266814981be9fd8193627ce4
+    degrade_ok: false

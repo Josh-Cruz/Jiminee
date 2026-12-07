@@ -168,6 +168,27 @@ def check_rule_bindings(src_root: Path, policy_dir: Path) -> list[str]:
     return errors
 
 
+def check_owasp_baseline(repo_root: Path) -> list[str]:
+    owasp_dir = repo_root / "demo" / "crm" / "scenarios" / "owasp"
+    if not owasp_dir.exists():
+        return []
+    from evals.owasp import run_owasp_baseline
+
+    rep = run_owasp_baseline(repo_root / "policy", repo_root / "demo" / "crm" / "scenarios")
+    errors: list[str] = []
+    if int(rep.get("owasp_categories_covered", 0)) < 10:  # type: ignore[call-overload]
+        errors.append(
+            "OWASP Agentic Top 10 coverage dropped below all 10 categories (ASI01-ASI10)."
+        )
+    if int(rep.get("false_positives", 0)) > 0:  # type: ignore[call-overload]
+        errors.append(
+            f"OWASP benign control gate recorded {rep['false_positives']} false positives."
+        )
+    if not bool(rep.get("baseline_passed", False)):
+        errors.append("OWASP Agentic Top 10 baseline regression detected.")
+    return errors
+
+
 def run_all_checks(repo_root: Path) -> list[str]:
     src_root = repo_root / "src" / "jiminee"
     policy_dir = repo_root / "policy"
@@ -188,6 +209,7 @@ def run_all_checks(repo_root: Path) -> list[str]:
         for res in thymic.results:
             if not res.passed:
                 errors.append(f"Thymic gate false block on {res.name}: {res.detail}")
+        errors.extend(check_owasp_baseline(repo_root))
     return errors
 
 

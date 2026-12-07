@@ -1,0 +1,13 @@
+.git
+.venv
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.hypothesis
+.env
+.hallmark
+docs/media
+node_modules
+__pycache__
+*.pyc
+.DS_Store

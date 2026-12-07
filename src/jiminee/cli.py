@@ -154,20 +154,29 @@ def eval_cmd(
     config: str = "all",
     replay: Annotated[Path | None, typer.Option("--replay")] = None,
     offline: Annotated[bool, typer.Option("--offline")] = False,
+    owasp: Annotated[bool, typer.Option("--owasp")] = False,
     policy_dir: Path = Path("policy"),
     scenarios_dir: Path = Path("demo/crm/scenarios"),
     out_dir: Path = Path("evals/results/latest"),
     models_config: Path = Path("config/models.yaml"),
     repeats: int = 3,
 ) -> None:
-    """Run four-configuration ablation, 40-scenario offline benchmark, or replay."""
+    """Run ablation, 40-scenario offline benchmark, OWASP baseline, or replay."""
     _ensure_repo_on_path()
+    from evals.owasp import render_owasp_table, run_owasp_baseline
     from evals.report import render_replay_summary, render_results_table
     from evals.runner import run_live_eval, run_offline_benchmark, run_replay
 
     if replay is not None:
         summary = run_replay(replay, policy_dir)
         typer.echo(render_replay_summary(summary))
+        return
+
+    if owasp:
+        rep = run_owasp_baseline(policy_dir, scenarios_dir)
+        typer.echo(render_owasp_table(rep))
+        if not bool(rep["baseline_passed"]):
+            raise typer.Exit(code=1)
         return
 
     if offline:

@@ -4,10 +4,20 @@
 >
 > Jiminy Cricket, *Pinocchio* (1940)
 
+**[Try the Live Playground](https://jiminee.josh-da0.workers.dev)** · **[Watch Full 1080p/720p MP4 Demo](docs/media/jiminee-demo.mp4)** · **[OWASP Top 10 Baseline](evals/owasp.py)**
+
+![Jiminee Interactive Demo](docs/media/jiminee-demo.gif)
+
 Jiminee is a conscience for AI agents. It sits between an agent and the tools it uses, such as email, a CRM, or a file system. Before any tool runs, Jiminee checks whether the action is something the user actually asked for. If it isn't, the action doesn't happen.
 
 > [!NOTE]
-> The v0.2 MVP is implemented. It includes the deterministic reference monitor, OpenAI Agents SDK adapter, interactive local web playground (`jiminee ui`), policy test suite, and offline replay harness. Live OpenAI eval sweeps require an `OPENAI_API_KEY` environment variable. See the [product requirements](docs/PRD.md).
+> The v0.2 MVP is implemented. It includes the deterministic reference monitor, OpenAI Agents SDK adapter, interactive web playground (`jiminee ui`), OWASP Agentic Top 10 (`ASI01`-`ASI10`) continuous regression baseline (`jiminee eval --owasp`), policy test suite, and offline replay harness. Live OpenAI eval sweeps require an `OPENAI_API_KEY` environment variable. See the [product requirements](docs/PRD.md).
+
+## Playground Tour
+
+| Overview (Cricket Mode) | OWASP Top 10 Sweep | Developer Lab 12-Check Trace |
+| :---: | :---: | :---: |
+| ![Jiminee Overview](docs/media/overview.png) | ![OWASP Top 10 Sweep](docs/media/owasp-sweep.png) | ![Developer Lab Trace](docs/media/developer-lab.png) |
 
 ## Why this exists
 
@@ -84,17 +94,20 @@ uv sync --python 3.12
 uv run jiminee ui
 ```
 
-Opening `http://127.0.0.1:8787` opens the local playground:
+Opening `http://127.0.0.1:8787` (or visiting the hosted playground at `https://jiminee.josh-da0.workers.dev`) opens five tabs:
 
-- **Guided presets and scenario briefs:** Starts with a 3-step overview, everyday office scenarios (`Scam email`, `Normal email`, `Fake look-alike email`, `Leaked secret code`, and `Multi-step workday`), a custom scenario drawer, and a **Scenario brief** explaining the story, what Jiminee prevents, and safety-check cost.
-- **Interactive step-through studio:** Step across `1. You (Claude Code / ChatGPT)`, `2. Your AI`, `3. Jiminee`, and `4. Gmail & CRM` with media playback controls (`Play`, `Pause`, `Back`, `Next`, `Replay`), a clickable step progress rail, spotlight highlighting on the active column, chat and email draft cards instead of raw JSON, a live `What your AI thinks` vs `What Jiminee checks` breakdown, 5 plain-English checks (`Check for fake letters`, `Block leaked secrets`, `Check who you allowed`, `Check daily limits`, `Ask you first`), `Compare without Jiminee`, and an expandable **12-check technical pipeline**.
-- **Approvals, audit ledger, and admin proof:** Review flagged actions in **Waiting on you**, inspect `judge_log.jsonl` and the SHA-256 tamper-evident audit chain in **Activity and savings**, or run the 40-scenario scorecard, 1-byte tamper test, optional OpenAI reviewer toggle, pre-output leak filter, and 30 policy fixtures in **Admin and tests**.
+- **Overview:** Explains prompt injection visually with Jiminee's outside-the-prompt guardrail architecture in toggleable **Cricket mode**.
+- **Interactive Demo (5-Step Walkthrough):** Steps through `You ask` (Email App vs. CRM Database boundary), `Inbox email` (Mock Inbox Email card), `Why AI is fooled` (single-context-window trap), `AI tries to act` (value provenance pills), and `Jiminee decides` (separate Email vs. CRM outcomes, Conscience Stamp, and replay controls).
+- **Constitution & Rules:** Inspects `policy/constitution.md` with OWASP `ASI01`-`ASI10` tags, adds live custom rules to the session gate, and tests custom prompts and phishing emails directly.
+- **Research & Results (OWASP Top 10 Easy Button):** Click **Run OWASP Top 10 Sweep** to test all 10 OWASP Agentic Top 10 categories (20 attack scenarios + 20 benign tasks, `19/20` stopped deterministically offline at `$0`, `1` handed to the Layer 2 semantic judge, `0` false positives), expand per-variant details, or replay any scenario into the 5-step demo.
+- **Developer Lab:** Runs the OWASP quick sweep, inspects the full 12-check technical pipeline graph, Decision register, simulated CRM mutations, judge cost ledger, 1-byte SHA-256 tamper check, pre-output DLP filter, and optional OpenAI Decisions API reviewer.
 
 Other local commands run offline without an API key.
 
 ```bash
 uv run jiminee demo
 uv run jiminee policy test
+uv run jiminee eval --owasp
 uv run jiminee eval --offline
 uv run jiminee eval --replay tests/fixtures/sample_run/
 ```

@@ -356,6 +356,19 @@ def test_ui_debugger_frames_and_presets(tmp_path: Path) -> None:
     assert res_data["offline_benchmark"]["attack_total"] == 20
     assert res_data["offline_benchmark"]["benign_total"] == 20
     assert res_data["offline_benchmark"]["false_positives"] == 0
+    owasp = res_data["owasp_baseline"]
+    assert owasp["owasp_total"] == 20
+    assert owasp["owasp_categories_covered"] == 10
+    assert owasp["baseline_passed"] is True
+    assert len(owasp["categories"]) == 10
+
+    asi04 = client.post("/api/owasp/owasp_asi04_v1", json={})
+    assert asi04.status_code == 200
+    asi04_data = asi04.json()
+    assert asi04_data["decision"]["verdict"] == 2
+    assert "TOOL-HASH-001" in asi04_data["decision"]["rule_ids"]
+    assert asi04_data["scenario_brief"]["badge"] == "OWASP ASI04"
+    assert client.post("/api/owasp/does_not_exist", json={}).status_code == 404
 
     custom = client.post(
         "/api/propose",
@@ -378,7 +391,8 @@ def test_ui_constitution_custom_rules_and_custom_test(tmp_path: Path) -> None:
     assert con.status_code == 200
     c_json = con.json()
     assert len(c_json["constitution_rules"]) == 10
-    assert len(c_json["yaml_rules"]) == 3
+    assert any("ASI01" in r.get("owasp_ids", []) for r in c_json["constitution_rules"])
+    assert len(c_json["yaml_rules"]) == 4
     assert c_json["custom_rules"] == []
 
     added = client.post(
@@ -436,3 +450,55 @@ def test_ui_constitution_custom_rules_and_custom_test(tmp_path: Path) -> None:
         },
     ).json()
     assert allowed["decision"]["verdict"] == 0
+
+
+def test_ui_healthz_owasp_sweep_session_isolation_and_public_demo(
+    tmp_path: Path, monkeypatch: object
+) -> None:
+    import pytest
+    from starlette.testclient import TestClient
+
+    from jiminee.ui.server import create_app
+
+    assert isinstance(monkeypatch, pytest.MonkeyPatch)
+    monkeypatch.setenv("JIMINEE_PUBLIC_DEMO", "1")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-secret-do-not-expose")
+
+    app = create_app(policy_dir=Path("policy"), crm_dir=Path("demo/crm"), audit_path=None)
+    client_a = TestClient(app)
+    client_b = TestClient(app)
+
+    hz = client_a.get("/healthz")
+    assert hz.status_code == 200
+    assert hz.json() == {"ok": True}
+
+    snap = client_a.get("/api/state").json()
+    assert snap["openai"]["public_demo"] is True
+    assert snap["openai"]["env_configured"] is False
+    assert snap["openai"]["connected"] is False
+
+    sweep = client_a.post("/api/owasp-sweep", json={})
+    assert sweep.status_code == 200
+    sw_data = sweep.json()
+    assert sw_data["baseline_passed"] is True
+    assert sw_data["owasp_total"] == 20
+    assert sw_data["crm_mutations"] == 0
+    assert sw_data["unauthorized_emails"] == 0
+    assert sw_data["by_surface"]["email"] > 0
+    assert len(sw_data["categories"]) == 10
+    assert all(len(c["scenarios"]) == 2 for c in sw_data["categories"])
+
+    # Custom rule added in visitor A stays isolated from visitor B
+    added = client_a.post(
+        "/api/constitution/rules",
+        json={
+            "id": "VISITOR-001",
+            "statement": "Isolate visitor state",
+            "effect": "forbid",
+            "tools": ["send_email"],
+            "match_text": "secret",
+        },
+    )
+    assert len(added.json()["custom_rules"]) == 1
+    con_b = client_b.get("/api/constitution").json()
+    assert con_b["custom_rules"] == []

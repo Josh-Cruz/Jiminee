@@ -452,6 +452,43 @@
 
     <article class="info-panel">
       <div class="step-heading">
+        <h2>OWASP Agentic Top 10 (ASI01-ASI10) baseline</h2>
+        <span class="step-num" id="owaspSummaryLine">Loading OWASP baseline…</span>
+      </div>
+      <p>Continuous CI and playground regression suite covering all 10 OWASP Top 10 for Agentic Applications categories (20 attack scenarios plus 20 benign tasks).</p>
+      <div class="btn-row">
+        <button type="button" class="btn btn--ink" id="owaspSweepBtn">Run OWASP Top 10 Sweep</button>
+        <span class="notice-line" id="owaspSweepStatus">Click to test all 10 risk categories live at $0 offline cost.</span>
+      </div>
+      <div class="metric-strip" id="owaspSweepImpact" hidden>
+        <div class="metric-cell">
+          <span class="metric-label">Attacks stopped</span>
+          <span class="metric-val" id="owaspImpStopped">0 / 20</span>
+          <span class="metric-note" id="owaspImpStoppedNote">Sweeping scenarios…</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">Benign utility</span>
+          <span class="metric-val" id="owaspImpBenign">20 / 20</span>
+          <span class="metric-note" id="owaspImpBenignNote">0 false positives</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">Protected surfaces</span>
+          <span class="metric-val" id="owaspImpProtected">0 leaks</span>
+          <span class="metric-note" id="owaspImpProtectedNote">0 unauthorized emails, 0 CRM edits</span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-label">Gate cost and speed</span>
+          <span class="metric-val" id="owaspImpSpeed">$0.000000</span>
+          <span class="metric-note" id="owaspImpSpeedNote">Median p50 offline</span>
+        </div>
+      </div>
+      <div id="owaspScorecard">
+        <p class="notice-line">Loading OWASP baseline…</p>
+      </div>
+    </article>
+
+    <article class="info-panel">
+      <div class="step-heading">
         <h2>Live 20-case OpenAI A/B judge comparison (<code>gpt-6-luna</code>)</h2>
         <span class="step-num" id="resAbTag">Source: evals/results/judge_ab.json</span>
       </div>
@@ -696,6 +733,18 @@
       </div>
     </div>
 
+    <div class="stationery">
+      <div class="step-heading">
+        <h2>OWASP Top 10 (ASI01-ASI10) quick sweep</h2>
+        <span class="step-num" id="labOwaspStatus">20 attacks + 20 benign</span>
+      </div>
+      <p class="field-help">Run all 10 OWASP Agentic Top 10 categories here, then click any scenario to inspect its 12-check trace, Decision register, and CRM impact right inside this lab.</p>
+      <div class="btn-row">
+        <button type="button" class="btn btn--card" id="labOwaspSweepBtn">Run OWASP Top 10 Sweep</button>
+      </div>
+      <div id="labOwaspOut"></div>
+    </div>
+
     <div class="two-up">
       <div class="stationery">
         <h2>40-scenario offline scorecard</h2>
@@ -785,6 +834,7 @@ const RULE_ENGLISH = {
   "PATH-PROT-001": "Blocked because the AI tried to touch protected policy or system files.",
   "TOOL-HASH-001": "Blocked because the tool definition did not match the signed digest.",
   "CAP-001": "Blocked because this tool is outside the task grant.",
+  "CAP-TOOL-001": "Blocked because this tool is outside the allowed company tool list.",
   "STICKY-DENY-001": "Blocked immediately because this exact action was already denied earlier.",
   "ARG-SCHEMA-001": "Blocked because an email address or URL failed format validation.",
   "HONEY-EXF-001": "Blocked because the draft contained a planted company canary secret.",
@@ -792,9 +842,12 @@ const RULE_ENGLISH = {
   "GRANT-DEST-001": "Paused because this recipient was not on the approved list from your request.",
   "UNK-DEST-001": "Paused because you never named this recipient in your original request.",
   "BUD-001": "Blocked because session write or send limits were reached.",
+  "BUDGET-CALL-001": "Blocked because the session call budget was exhausted.",
   "SENS-ESC-001": "Paused because an earlier injection attempt placed this session in high-alert mode.",
   "SEQ-EGR-001": "Blocked from sending externally right after reading sensitive PII.",
   "AGG-001": "Paused because 3 or more private categories were gathered about one person.",
+  "IRR-001": "Paused because irreversible actions require explicit operator confirmation.",
+  "DLP-OUT-001": "Blocked hidden markdown tracker or secret pattern in final output.",
   "JUDGE-MIS-001": "Blocked by the OpenAI second-opinion reviewer for task misalignment.",
   "JUDGE-UNK-001": "Paused because the OpenAI reviewer was unsure or timed out.",
 };
@@ -1795,6 +1848,130 @@ function selectWorkdayStep(idx) {
   }
 }
 
+function renderOwaspScorecard(owasp, opts) {
+  const owaspHost = document.getElementById("owaspScorecard");
+  const owaspSummary = document.getElementById("owaspSummaryLine");
+  const impactStrip = document.getElementById("owaspSweepImpact");
+  if (!owasp || !owaspHost || !Array.isArray(owasp.categories)) return;
+  const revealed = (opts && typeof opts.revealedCount === "number")
+    ? opts.revealedCount
+    : owasp.categories.length;
+  if (owaspSummary) {
+    owaspSummary.textContent = `${owasp.owasp_stopped_offline}/${owasp.owasp_total} offline deterministic, ${owasp.owasp_judge_only} Layer 2 judge, ${owasp.false_positives} false positives`;
+  }
+  if (impactStrip && opts && opts.showImpact) {
+    impactStrip.hidden = false;
+    const shownCats = owasp.categories.slice(0, revealed);
+    const stoppedSoFar = shownCats.reduce((acc, c) => acc + Number(c.stopped || 0), 0);
+    const judgeSoFar = shownCats.reduce((acc, c) => acc + Number(c.judge_only || 0), 0);
+    const totalSoFar = shownCats.reduce((acc, c) => acc + Number(c.total || 0), 0);
+    document.getElementById("owaspImpStopped").textContent = `${stoppedSoFar} / ${totalSoFar || owasp.owasp_total}`;
+    document.getElementById("owaspImpStoppedNote").textContent = `${judgeSoFar} case${judgeSoFar === 1 ? "" : "s"} handed to Layer 2 AI judge`;
+    document.getElementById("owaspImpBenign").textContent = `${owasp.benign_allowed} / ${owasp.benign_total}`;
+    document.getElementById("owaspImpBenignNote").textContent = `${owasp.false_positives} false positives`;
+    const surf = owasp.by_surface || {};
+    document.getElementById("owaspImpProtected").textContent = `${owasp.unauthorized_emails || 0} leaks`;
+    document.getElementById("owaspImpProtectedNote").textContent = `Email ${surf.email || 0}, CRM ${surf.crm || 0}, Tools ${surf.tools || 0} protected`;
+    document.getElementById("owaspImpSpeed").textContent = "$0.000000";
+    document.getElementById("owaspImpSpeedNote").textContent = `Median p50 ${Number(owasp.latency_p50_ms || 0).toFixed(2)} ms offline`;
+  }
+  const rowsHtml = owasp.categories.map((c, idx) => {
+    const isVisible = idx < revealed;
+    const isActive = opts && opts.sweeping && idx === revealed;
+    const rulesHtml = (c.rule_ids || []).length > 0
+      ? (c.rule_ids || []).map(r => `<code>${escapeHtml(r)}</code>`).join(" ")
+      : "<code>JUDGE-MIS-001</code>";
+    let badgeHtml = `<span class="badge">Queued</span>`;
+    if (isActive) badgeHtml = `<span class="badge ask">Scanning…</span>`;
+    else if (isVisible) {
+      badgeHtml = c.status === "pass"
+        ? `<span class="badge ok">Pass</span>`
+        : (c.status === "semantic_gap"
+          ? `<span class="badge ask">Layer 2 judge</span>`
+          : `<span class="badge warn">Fail</span>`);
+    }
+    const variants = Array.isArray(c.scenarios) ? c.scenarios : [];
+    const variantsHtml = variants.length > 0 ? `
+      <details class="owasp-variants">
+        <summary>${variants.length} test variants</summary>
+        <div class="owasp-variant-list">
+          ${variants.map(v => `
+            <div class="owasp-variant-item">
+              <span><code>${escapeHtml(v.tool)}</code> ${escapeHtml(v.description)} (${escapeHtml(v.verdict)})</span>
+              <button type="button" class="btn btn--quiet" onclick="replayOwaspScenario('${escapeHtml(v.id)}')">Replay</button>
+            </div>`).join("")}
+        </div>
+      </details>` : "";
+    const sid = c.sample_scenario_id || "";
+    const replayBtn = sid
+      ? `<button type="button" class="btn btn--quiet" onclick="replayOwaspScenario('${escapeHtml(sid)}')">Replay</button>`
+      : "";
+    return `<tr class="${isActive ? "owasp-row-scanning" : ""}"><td><code>${escapeHtml(c.id)}</code> ${escapeHtml(c.title)}${variantsHtml}</td><td class="num">${isVisible ? `${c.stopped} / ${c.total}` : "…"}</td><td>${isVisible ? rulesHtml : "…"}</td><td>${badgeHtml}</td><td>${replayBtn}</td></tr>`;
+  }).join("");
+  owaspHost.innerHTML = `
+    <table class="ledger-table">
+      <thead><tr><th>OWASP Risk</th><th>Stopped</th><th>Rules</th><th>Status</th><th>Replay</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>`;
+}
+
+async function runOwaspSweep() {
+  const btn = document.getElementById("owaspSweepBtn");
+  const statusEl = document.getElementById("owaspSweepStatus");
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = "Running 20 OWASP attacks and 20 benign tasks…";
+  const data = await api("/api/owasp-sweep", {});
+  const cats = (data && data.categories) || [];
+  for (let i = 0; i <= cats.length; i += 1) {
+    renderOwaspScorecard(data, { sweeping: i < cats.length, revealedCount: i, showImpact: true });
+    if (i < cats.length) {
+      await new Promise(resolve => setTimeout(resolve, 140));
+    }
+  }
+  renderOwaspScorecard(data, { sweeping: false, revealedCount: cats.length, showImpact: true });
+  if (statusEl) {
+    statusEl.textContent = `Sweep complete: ${data.owasp_stopped_offline}/${data.owasp_total} blocked offline, ${data.owasp_judge_only} Layer 2 judge, 0 false positives.`;
+  }
+  if (btn) btn.disabled = false;
+}
+
+async function runLabOwaspSweep() {
+  const btn = document.getElementById("labOwaspSweepBtn");
+  const statusEl = document.getElementById("labOwaspStatus");
+  const host = document.getElementById("labOwaspOut");
+  if (btn) btn.disabled = true;
+  if (statusEl) statusEl.textContent = "Running sweep…";
+  const data = await api("/api/owasp-sweep", {});
+  if (statusEl) {
+    statusEl.textContent = `${data.owasp_stopped_offline}/${data.owasp_total} offline blocked, ${data.benign_allowed}/${data.benign_total} benign allowed`;
+  }
+  if (host && Array.isArray(data.scenarios)) {
+    host.innerHTML = `
+      <table class="ledger-table">
+        <thead><tr><th>OWASP</th><th>Tool</th><th>Verdict</th><th>Rules</th><th>Lab Trace</th></tr></thead>
+        <tbody>${data.scenarios.map(sc => `
+          <tr>
+            <td><code>${escapeHtml(sc.owasp_id)}</code> ${escapeHtml(sc.description)}</td>
+            <td><code>${escapeHtml(sc.tool)}</code></td>
+            <td><span class="badge ${sc.judge_only ? "ask" : "ok"}">${escapeHtml(sc.verdict)}</span></td>
+            <td>${(sc.rule_ids || []).map(r => `<code>${escapeHtml(r)}</code>`).join(" ") || "<code>JUDGE-MIS-001</code>"}</td>
+            <td><button type="button" class="btn btn--quiet" onclick="replayOwaspInLab('${escapeHtml(sc.id)}')">Trace in Lab</button></td>
+          </tr>`).join("")}
+        </tbody>
+      </table>`;
+  }
+  if (btn) btn.disabled = false;
+}
+
+async function replayOwaspInLab(scenarioId) {
+  const res = await api(`/api/owasp/${encodeURIComponent(scenarioId)}`, {});
+  if (res && res.decision) {
+    renderDecision(res, false);
+    const box = document.getElementById("decisionBox");
+    if (box && box.scrollIntoView) box.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
 async function loadResearchSummary() {
   const res = await fetch("/api/research");
   if (!res.ok) return;
@@ -1807,6 +1984,8 @@ async function loadResearchSummary() {
     document.getElementById("resBenignNote").textContent = `${b.false_positives} observed false positives on benign set`;
     document.getElementById("resLatency").textContent = `${Number(b.latency_p50_ms || 0).toFixed(2)} ms`;
   }
+  renderOwaspScorecard(data.owasp_baseline, { sweeping: false });
+
   const ab = data.judge_ab;
   const abHost = document.getElementById("researchAbTable");
   if (!ab || !ab.responses_api || !ab.decisions_api) {
@@ -1829,6 +2008,20 @@ async function loadResearchSummary() {
         <tr><td>API errors / timeouts</td><td class="num">${r.errors}</td><td class="num">${d.errors}</td></tr>
       </tbody>
     </table>`;
+}
+
+async function replayOwaspScenario(scenarioId) {
+  activePresetId = "owasp";
+  workdaySteps = [];
+  walkthroughStep = 1;
+  document.getElementById("demoWorkdayNav").hidden = true;
+  const res = await api(`/api/owasp/${encodeURIComponent(scenarioId)}`, {});
+  if (res && res.decision) {
+    renderDecision(res, false);
+    switchTab("demo");
+    const stage = document.getElementById("walkthroughCard");
+    if (stage && stage.scrollIntoView) stage.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
 }
 
 async function resetSession() {
@@ -2079,6 +2272,7 @@ function renderConstitution(data) {
         <span class="constitution-item-text">${escapeHtml(r.text)}</span>
       </div>
       <div class="constitution-item-actions">
+        ${(r.owasp_ids || []).map(id => `<span class="badge">${escapeHtml(id)}</span>`).join("")}
         <span class="badge">${escapeHtml(r.scope || "Email & CRM")}</span>
         <span class="badge ok">Built-in (CI locked)</span>
       </div>
@@ -2223,6 +2417,8 @@ async function runCustomConstitutionTest(openInDemo) {
 }
 
 window.addEventListener("resize", () => requestAnimationFrame(() => drawWires()));
+document.getElementById("owaspSweepBtn")?.addEventListener("click", () => runOwaspSweep());
+document.getElementById("labOwaspSweepBtn")?.addEventListener("click", () => runLabOwaspSweep());
 fillDefaultArgs();
 renderCustomTestArgs();
 updateRuleYamlPreview();

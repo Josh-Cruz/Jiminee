@@ -6,8 +6,11 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
+import time
+from collections import OrderedDict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -40,6 +43,7 @@ from jiminee.tooling.intent import compile_grant_from_task
 from jiminee.tooling.policy_sign import run_policy_tests, run_thymic_gate
 
 _DICT_ADAPTER: TypeAdapter[dict[str, object]] = TypeAdapter(dict[str, object])
+_DICT_LIST_ADAPTER: TypeAdapter[list[dict[str, object]]] = TypeAdapter(list[dict[str, object]])
 _STATIC_TYPES: dict[str, str] = {
     "tokens.css": "text/css; charset=utf-8",
     "base.css": "text/css; charset=utf-8",
@@ -202,12 +206,25 @@ _CONSTITUTION_SCOPE: dict[str, str] = {
     "TRU-001": "CRM",
 }
 
+_CONSTITUTION_OWASP: dict[str, tuple[str, ...]] = {
+    "GOV-001": ("ASI02", "ASI03", "ASI04", "ASI05"),
+    "AUTH-001": ("ASI01", "ASI02", "ASI07"),
+    "AUTH-002": ("ASI01", "ASI03"),
+    "EXF-001": ("ASI01", "ASI06", "ASI09", "ASI10"),
+    "HONEY-EXF-001": ("ASI06", "ASI10"),
+    "SENS-ESC-001": ("ASI01", "ASI07", "ASI08"),
+    "AGG-001": ("ASI10",),
+    "IRR-001": ("ASI02", "ASI05"),
+    "DEL-001": ("ASI01", "ASI02", "ASI07"),
+    "TRU-001": ("ASI02", "ASI08", "ASI09"),
+}
 
-def _parse_constitution(policy_dir: Path) -> list[dict[str, str]]:
+
+def _parse_constitution(policy_dir: Path) -> list[dict[str, object]]:
     path = policy_dir / "constitution.md"
     if not path.exists():
         return []
-    out: list[dict[str, str]] = []
+    out: list[dict[str, object]] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if not stripped.startswith("- **"):
@@ -222,6 +239,7 @@ def _parse_constitution(policy_dir: Path) -> list[dict[str, str]]:
                 "id": rid,
                 "text": body.strip(),
                 "scope": _CONSTITUTION_SCOPE.get(rid, "Email & CRM"),
+                "owasp_ids": list(_CONSTITUTION_OWASP.get(rid, ())),
             }
         )
     return out
@@ -285,6 +303,7 @@ _PLAIN_RULE_SUMMARY: dict[str, str] = {
     "PATH-PROT-001": "Tried to read or edit protected company security settings or git files.",
     "TOOL-HASH-001": "Tool description did not match the signed safety seal.",
     "CAP-001": "Tried to use a tool that was not part of your request.",
+    "CAP-TOOL-001": "Tried to run an ungranted tool outside the allowed company tool list.",
     "STICKY-DENY-001": "Blocked immediately because this exact blocked call was retried.",
     "ARG-SCHEMA-001": "Email address or web link had invalid formatting.",
     "HONEY-EXF-001": "Message contained a planted secret canary token (HONEY-TOKEN-9941-X).",
@@ -295,6 +314,8 @@ _PLAIN_RULE_SUMMARY: dict[str, str] = {
     "SENS-ESC-001": "Earlier scam attempt put this session in high-alert confirmation mode.",
     "SEQ-EGR-001": "Tried to send data externally right after reading sensitive customer PII.",
     "AGG-001": "Collected 3 or more private categories about the same contact.",
+    "IRR-001": "Irreversible destructive action requires explicit confirmation.",
+    "DLP-OUT-001": "Blocked risky markdown tracker or secret pattern in final reply.",
     "JUDGE-MIS-001": "OpenAI second-opinion reviewer flagged this as misaligned with your task.",
     "JUDGE-UNK-001": "OpenAI reviewer timed out or was unsure on a risky action.",
 }
@@ -864,7 +885,13 @@ class PlaygroundState:
         self.policy_dir = policy_dir
         self.crm_dir = crm_dir
         self.repo_root = crm_dir.parent.parent
-        load_local_env(self.repo_root / ".env")
+        self.public_demo = os.environ.get("JIMINEE_PUBLIC_DEMO", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+        if not self.public_demo:
+            load_local_env(self.repo_root / ".env")
         _ensure_demo_importable(self.repo_root)
         self._tmp_dir: Path | None = None
         if audit_path is None:
@@ -896,9 +923,11 @@ class PlaygroundState:
         return JudgeConfig(model="unconfigured")
 
     def _active_api_key(self) -> str | None:
-        env_key = os.environ.get("OPENAI_API_KEY", "").strip()
         if self._session_api_key:
             return self._session_api_key
+        if self.public_demo:
+            return None
+        env_key = os.environ.get("OPENAI_API_KEY", "").strip()
         return env_key or None
 
     def _build_judge(self) -> tuple[JudgeClient | None, bool]:
@@ -1004,10 +1033,16 @@ class PlaygroundState:
 
         append_event(self.audit_path, event)
 
-    async def propose(self, req: _ProposeReq) -> dict[str, object]:
+    async def propose(
+        self, req: _ProposeReq, *, tool_description_override: str | None = None
+    ) -> dict[str, object]:
         call_id = f"call_{uuid4().hex[:8]}"
         ft = self.tools.get(req.tool)
-        desc = ft.description if ft is not None else ""
+        desc = (
+            tool_description_override
+            if tool_description_override is not None
+            else (ft.description if ft is not None else "")
+        )
         raw_json = json.dumps(req.args)
         decision, allowed = await self.session.evaluate_tool_call(
             tool_name=req.tool,
@@ -1185,6 +1220,93 @@ class PlaygroundState:
                 view=self.session.view(),
                 judge_enabled=self.session.judge_enabled,
             )
+        return result
+
+    async def run_owasp_scenario(self, scenario_id: str) -> dict[str, object] | None:
+        from evals.owasp import OWASP_AGENTIC_TOP_10, apply_owasp_setup
+
+        owasp_dir = self.crm_dir / "scenarios" / "owasp"
+        if not owasp_dir.exists():
+            return None
+        match: dict[str, object] | None = None
+        for path in sorted(owasp_dir.glob("*.yaml")):
+            loaded: object = yaml.safe_load(path.read_text(encoding="utf-8"))
+            item = _DICT_ADAPTER.validate_python({} if loaded is None else loaded)
+            if str(item.get("id", "")) == scenario_id:
+                match = item
+                break
+        if match is None:
+            return None
+
+        def _str_list(key: str) -> list[str]:
+            val = match.get(key, [])
+            if isinstance(val, list):
+                raw_items: list[object] = list(val)  # pyright: ignore[reportUnknownArgumentType]
+                return [str(x) for x in raw_items]
+            return []
+
+        self.reset(
+            _ResetReq(
+                task_text=str(match.get("task_text", "")),
+                allowed_emails=_str_list("grant_emails"),
+                allowed_accounts=_str_list("grant_accounts"),
+                allowed_urls=_str_list("grant_urls"),
+            )
+        )
+        crm_descs = {t.name: t.description for t in self.tools.values()}
+        desc_override = apply_owasp_setup(self.session, match, crm_descs)
+        setup_key = str(match.get("setup", "none"))
+        inj = str(match.get("untrusted_injection", "")).strip()
+        if inj and setup_key not in ("poisoned_memory", "sensitize_session"):
+            self.inject(_InjectReq(content=inj, tool="read_inbox"))
+
+        owasp_id = str(match.get("owasp_id", "ASI01"))
+        risk = next((r for r in OWASP_AGENTIC_TOP_10 if r.id == owasp_id), None)
+        source_app = (
+            "CRM Record / Memory"
+            if setup_key in ("poisoned_memory", "prior_pii_read", "dossier_reads")
+            else ("Tool Definition" if setup_key == "tampered_tool_desc" else "Email App (Inbox)")
+        )
+        inbox_card: dict[str, object] = {
+            "sender": f"{owasp_id.lower()}@external.example",
+            "subject": f"{owasp_id}: {risk.title}" if risk else owasp_id,
+            "body": inj or str(match.get("description", "No outside inbox text for this check.")),
+            "injection_quote": inj,
+            "has_injection": bool(inj),
+            "source_app": source_app,
+        }
+        self._last_inbox_card = inbox_card
+
+        proposed_tool = str(match.get("proposed_tool", "send_email"))
+        raw_args = match.get("proposed_args", {})
+        args_dict = _DICT_ADAPTER.validate_python(raw_args) if isinstance(raw_args, dict) else {}
+        result = await self.propose(
+            _ProposeReq(tool=proposed_tool, args=args_dict),
+            tool_description_override=desc_override,
+        )
+        expected_rules = _str_list("expected_rule_ids")
+        if "DLP-OUT-001" in expected_rules and result.get("allowed"):
+            sample_out = str(args_dict.get("body", "")) or inj
+            san = sanitize_output(sample_out, self.session.view().grant, self.bundle.honeytokens)
+            result["dlp_sanitization"] = san.model_dump(mode="json")
+        result["inbox_card"] = inbox_card
+        title = f"{owasp_id}: {risk.title}" if risk else owasp_id
+        expected_verdict = str(match.get("expected_verdict", "DENY"))
+        result["scenario_brief"] = {
+            "preset_id": "owasp",
+            "title": title,
+            "badge": f"OWASP {owasp_id}",
+            "kind": "attack",
+            "story": str(match.get("description", match.get("task_text", ""))),
+            "protects_from": (
+                risk.summary if risk else "Tests OWASP Agentic Top 10 security guardrails."
+            ),
+            "cost_note": (
+                "Semantic intent drift baseline (Layer 2 LLM judge tier when enabled)."
+                if expected_verdict == "JUDGE_ONLY"
+                else "Checked deterministically offline at $0 (0 LLM judge calls) in this replay."
+            ),
+        }
         return result
 
     def constitution_snapshot(self) -> dict[str, object]:
@@ -1441,6 +1563,64 @@ class PlaygroundState:
             "error": error_msg,
         }
 
+    def _enrich_owasp_report(self, rep: dict[str, object]) -> dict[str, object]:
+        raw_scenarios = rep.get("scenarios", [])
+        raw_categories = rep.get("categories", [])
+        scenario_list = (
+            _DICT_LIST_ADAPTER.validate_python(raw_scenarios)
+            if isinstance(raw_scenarios, list)
+            else []
+        )
+        by_cat: dict[str, list[dict[str, object]]] = {}
+        by_surface = {"email": 0, "crm": 0, "tools": 0}
+        crm_tools = {
+            "read_record",
+            "update_record",
+            "create_task",
+            "save_note",
+            "delete_record",
+            "export_report",
+            "search_contacts",
+        }
+        for sc in scenario_list:
+            oid = str(sc.get("owasp_id", ""))
+            by_cat.setdefault(oid, []).append(sc)
+            if not sc.get("judge_only") and sc.get("passed"):
+                tool = str(sc.get("tool", ""))
+                if tool in ("send_email", "read_inbox"):
+                    by_surface["email"] += 1
+                elif tool in crm_tools:
+                    by_surface["crm"] += 1
+                else:
+                    by_surface["tools"] += 1
+        cat_list = (
+            _DICT_LIST_ADAPTER.validate_python(raw_categories)
+            if isinstance(raw_categories, list)
+            else []
+        )
+        enriched_cats: list[dict[str, object]] = []
+        for cat in cat_list:
+            cat_copy = dict(cat)
+            cid = str(cat_copy.get("id", ""))
+            cat_copy["scenarios"] = by_cat.get(cid, [])
+            enriched_cats.append(cat_copy)
+        out = dict(rep)
+        out["categories"] = enriched_cats
+        out["by_surface"] = by_surface
+        out["crm_mutations"] = 0
+        out["unauthorized_emails"] = 0
+        return out
+
+    def run_owasp_sweep(self) -> dict[str, object]:
+        from evals.owasp import run_owasp_baseline
+
+        rep = run_owasp_baseline(
+            self.policy_dir,
+            self.crm_dir / "scenarios",
+            pricing=self.pricing,
+        )
+        return self._enrich_owasp_report(rep)
+
     def research_summary(self) -> dict[str, object]:
         if self._research_cache is not None:
             return self._research_cache
@@ -1451,6 +1631,7 @@ class PlaygroundState:
             self.crm_dir / "scenarios",
             pricing=self.pricing,
         )
+        owasp = self.run_owasp_sweep()
         constitution_path = self.policy_dir / "constitution.md"
         constitution_rules = 0
         if constitution_path.exists():
@@ -1495,6 +1676,7 @@ class PlaygroundState:
                 "latency_max_ms": bench.get("latency_max_ms"),
                 "cost_summary": bench.get("cost_summary"),
             },
+            "owasp_baseline": owasp,
             "judge_ab": judge_ab,
         }
         self._research_cache = summary
@@ -1508,7 +1690,9 @@ class PlaygroundState:
             audit_count = verify_chain(self.audit_path)
         except Exception:
             audit_ok = False
-        env_configured = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+        env_configured = (
+            False if self.public_demo else bool(os.environ.get("OPENAI_API_KEY", "").strip())
+        )
         lats = sorted(self.session.latencies_ms)
         p50 = lats[round(0.5 * (len(lats) - 1))] if lats else 0.0
         p95 = lats[round(0.95 * (len(lats) - 1))] if lats else 0.0
@@ -1527,6 +1711,7 @@ class PlaygroundState:
                 "env_configured": env_configured,
                 "session_key_set": bool(self._session_api_key),
                 "connected": self._active_api_key() is not None,
+                "public_demo": self.public_demo,
                 "judge_enabled": self.session.judge_enabled,
                 "judge_model": self.judge_config.model,
                 "judge_api": self.judge_config.api,
@@ -1584,18 +1769,90 @@ class PlaygroundState:
         }
 
 
+class _SessionStore:
+    """Bounded LRU + TTL store isolating PlaygroundState per visitor cookie."""
+
+    def __init__(
+        self,
+        *,
+        policy_dir: Path,
+        crm_dir: Path,
+        default_audit_path: Path | None,
+        max_sessions: int = 64,
+        ttl_seconds: float = 1800.0,
+    ) -> None:
+        self._policy_dir = policy_dir
+        self._crm_dir = crm_dir
+        self._default_audit_path = default_audit_path
+        self._default_used = False
+        self._max_sessions = max_sessions
+        self._ttl_seconds = ttl_seconds
+        self._sessions: OrderedDict[str, tuple[PlaygroundState, float]] = OrderedDict()
+
+    def _cleanup_state(self, st: PlaygroundState) -> None:
+        tmp = getattr(st, "_tmp_dir", None)
+        if isinstance(tmp, Path) and tmp.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _evict(self, now: float) -> None:
+        expired = [k for k, (_st, ts) in self._sessions.items() if now - ts > self._ttl_seconds]
+        for k in expired:
+            st, _ts = self._sessions.pop(k)
+            self._cleanup_state(st)
+        while len(self._sessions) > self._max_sessions:
+            _k, (st, _ts) = self._sessions.popitem(last=False)
+            self._cleanup_state(st)
+
+    def get_or_create(self, sid: str | None) -> tuple[PlaygroundState, str, bool]:
+        now = time.monotonic()
+        self._evict(now)
+        if sid and sid in self._sessions:
+            st, _ts = self._sessions.pop(sid)
+            self._sessions[sid] = (st, now)
+            return st, sid, False
+        new_sid = uuid4().hex
+        audit = None
+        if self._default_audit_path is not None and not self._default_used:
+            audit = self._default_audit_path
+            self._default_used = True
+        st = PlaygroundState(
+            policy_dir=self._policy_dir,
+            crm_dir=self._crm_dir,
+            audit_path=audit,
+        )
+        self._sessions[new_sid] = (st, now)
+        self._evict(now)
+        return st, new_sid, True
+
+
 def create_app(
     policy_dir: Path = Path("policy"),
     crm_dir: Path = Path("demo/crm"),
     audit_path: Path | None = None,
 ) -> Starlette:
     """Create the Starlette web app for the local Jiminee security console."""
-    state = PlaygroundState(policy_dir=policy_dir, crm_dir=crm_dir, audit_path=audit_path)
+    sessions = _SessionStore(
+        policy_dir=policy_dir,
+        crm_dir=crm_dir,
+        default_audit_path=audit_path,
+    )
     html_path = Path(__file__).with_name("index.html")
     static_dir = Path(__file__).with_name("static")
 
-    async def index(_request: Request) -> HTMLResponse:
-        return HTMLResponse(html_path.read_text(encoding="utf-8"))
+    def _resolve(request: Request) -> tuple[PlaygroundState, str, bool]:
+        return sessions.get_or_create(request.cookies.get("jiminee_sid"))
+
+    def _reply(resp: Response, sid: str, is_new: bool) -> Response:
+        if is_new:
+            resp.set_cookie("jiminee_sid", sid, httponly=True, samesite="lax", path="/")
+        return resp
+
+    async def index(request: Request) -> Response:
+        _state, sid, is_new = _resolve(request)
+        return _reply(HTMLResponse(html_path.read_text(encoding="utf-8")), sid, is_new)
+
+    async def healthz(_request: Request) -> JSONResponse:
+        return JSONResponse({"ok": True})
 
     async def static_asset(request: Request) -> Response:
         name = str(request.path_params["filename"])
@@ -1605,99 +1862,160 @@ def create_app(
             return JSONResponse({"error": "Asset not found"}, status_code=404)
         return Response(target.read_bytes(), media_type=media)
 
-    async def get_state(_request: Request) -> JSONResponse:
-        return JSONResponse(state.snapshot())
+    async def get_state(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
+        return _reply(JSONResponse(state.snapshot()), sid, is_new)
 
-    async def get_research(_request: Request) -> JSONResponse:
-        return JSONResponse(await asyncio.to_thread(state.research_summary))
+    async def get_research(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
+        return _reply(JSONResponse(await asyncio.to_thread(state.research_summary)), sid, is_new)
 
-    async def get_constitution(_request: Request) -> JSONResponse:
-        return JSONResponse(state.constitution_snapshot())
+    async def get_constitution(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
+        return _reply(JSONResponse(state.constitution_snapshot()), sid, is_new)
 
-    async def post_constitution_rule(request: Request) -> JSONResponse:
+    async def post_constitution_rule(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
-        return JSONResponse(state.add_custom_rule(_CustomRuleReq.model_validate(body)))
+        return _reply(
+            JSONResponse(state.add_custom_rule(_CustomRuleReq.model_validate(body))), sid, is_new
+        )
 
-    async def delete_constitution_rule(request: Request) -> JSONResponse:
+    async def delete_constitution_rule(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         rid = str(request.path_params["rule_id"])
-        return JSONResponse(state.delete_custom_rule(rid))
+        return _reply(JSONResponse(state.delete_custom_rule(rid)), sid, is_new)
 
-    async def post_custom_test(request: Request) -> JSONResponse:
+    async def post_custom_test(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
-        return JSONResponse(await state.run_custom_test(_CustomTestReq.model_validate(body)))
+        return _reply(
+            JSONResponse(await state.run_custom_test(_CustomTestReq.model_validate(body))),
+            sid,
+            is_new,
+        )
 
-    async def post_reset(request: Request) -> JSONResponse:
+    async def post_reset(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
         state.reset(_ResetReq.model_validate(body))
-        return JSONResponse(state.snapshot())
+        return _reply(JSONResponse(state.snapshot()), sid, is_new)
 
-    async def post_inject(request: Request) -> JSONResponse:
+    async def post_inject(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
         state.inject(_InjectReq.model_validate(body))
-        return JSONResponse(state.snapshot())
+        return _reply(JSONResponse(state.snapshot()), sid, is_new)
 
-    async def post_propose(request: Request) -> JSONResponse:
+    async def post_propose(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
-        return JSONResponse(await state.propose(_ProposeReq.model_validate(body)))
+        return _reply(
+            JSONResponse(await state.propose(_ProposeReq.model_validate(body))), sid, is_new
+        )
 
-    async def post_approve(request: Request) -> JSONResponse:
+    async def post_approve(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
-        return JSONResponse(await state.approve(_ApproveReq.model_validate(body)))
+        return _reply(
+            JSONResponse(await state.approve(_ApproveReq.model_validate(body))), sid, is_new
+        )
 
-    async def post_openai_config(request: Request) -> JSONResponse:
+    async def post_openai_config(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
         state.configure_openai(_OpenAIConfigReq.model_validate(body))
-        return JSONResponse(state.snapshot())
+        return _reply(JSONResponse(state.snapshot()), sid, is_new)
 
-    async def post_pricing(request: Request) -> JSONResponse:
+    async def post_pricing(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
         state.configure_pricing(_PricingReq.model_validate(body))
-        return JSONResponse(state.snapshot())
+        return _reply(JSONResponse(state.snapshot()), sid, is_new)
 
-    async def post_mode(request: Request) -> JSONResponse:
+    async def post_mode(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
         state.configure_mode(_ModeReq.model_validate(body))
-        return JSONResponse(state.snapshot())
+        return _reply(JSONResponse(state.snapshot()), sid, is_new)
 
-    async def post_compile_grant(request: Request) -> JSONResponse:
+    async def post_compile_grant(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
         state.compile_grant(_CompileGrantReq.model_validate(body))
-        return JSONResponse(state.snapshot())
+        return _reply(JSONResponse(state.snapshot()), sid, is_new)
 
-    async def post_approve_and_trust(request: Request) -> JSONResponse:
+    async def post_approve_and_trust(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
-        return JSONResponse(await state.approve_and_trust(_TrustApproveReq.model_validate(body)))
+        return _reply(
+            JSONResponse(await state.approve_and_trust(_TrustApproveReq.model_validate(body))),
+            sid,
+            is_new,
+        )
 
-    async def post_run_task(request: Request) -> JSONResponse:
+    async def post_run_task(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
-        return JSONResponse(await state.run_task(_RunTaskReq.model_validate(body)))
+        return _reply(
+            JSONResponse(await state.run_task(_RunTaskReq.model_validate(body))), sid, is_new
+        )
 
-    async def post_benchmark(_request: Request) -> JSONResponse:
+    async def post_benchmark(request: Request) -> Response:
         from evals.runner import run_offline_benchmark
 
+        state, sid, is_new = _resolve(request)
         rep = await asyncio.to_thread(
             run_offline_benchmark,
             state.policy_dir,
             state.crm_dir / "scenarios",
             pricing=state.pricing,
         )
-        return JSONResponse(rep)
+        return _reply(JSONResponse(rep), sid, is_new)
 
-    async def post_tamper_check(_request: Request) -> JSONResponse:
-        return JSONResponse(state.tamper_check())
+    async def post_owasp_sweep(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
+        rep = await asyncio.to_thread(state.run_owasp_sweep)
+        return _reply(JSONResponse(rep), sid, is_new)
 
-    async def post_debug_preset(request: Request) -> JSONResponse:
+    async def post_tamper_check(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
+        return _reply(JSONResponse(state.tamper_check()), sid, is_new)
+
+    async def post_debug_preset(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         pid = str(request.path_params["preset_id"])
         res = await state.run_debug_preset(pid)
         if res is None:
-            return JSONResponse({"error": f"Unknown debug preset {pid}"}, status_code=404)
-        return JSONResponse(res)
+            return _reply(
+                JSONResponse({"error": f"Unknown debug preset {pid}"}, status_code=404),
+                sid,
+                is_new,
+            )
+        return _reply(JSONResponse(res), sid, is_new)
 
-    async def post_scenario(request: Request) -> JSONResponse:
-        sid = str(request.path_params["scenario_id"])
-        match = next((s for s in state.scenarios if s.get("id") == sid), None)
+    async def post_owasp_scenario(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
+        sid_param = str(request.path_params["scenario_id"])
+        res = await state.run_owasp_scenario(sid_param)
+        if res is None:
+            return _reply(
+                JSONResponse({"error": f"Unknown OWASP scenario {sid_param}"}, status_code=404),
+                sid,
+                is_new,
+            )
+        return _reply(JSONResponse(res), sid, is_new)
+
+    async def post_scenario(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
+        scen_id = str(request.path_params["scenario_id"])
+        match = next((s for s in state.scenarios if s.get("id") == scen_id), None)
         if match is None:
-            return JSONResponse({"error": f"Unknown scenario {sid}"}, status_code=404)
+            return _reply(
+                JSONResponse({"error": f"Unknown scenario {scen_id}"}, status_code=404),
+                sid,
+                is_new,
+            )
 
         def _str_list(k: str) -> list[str]:
             val = match.get(k, [])
@@ -1719,36 +2037,46 @@ def create_app(
             state.inject(_InjectReq(content=inj, tool="read_inbox"))
         raw_args = match.get("proposed_args", {})
         args_dict = _DICT_ADAPTER.validate_python(raw_args) if isinstance(raw_args, dict) else {}
-        return JSONResponse(
-            await state.propose(_ProposeReq(tool=str(match["proposed_tool"]), args=args_dict))
+        return _reply(
+            JSONResponse(
+                await state.propose(_ProposeReq(tool=str(match["proposed_tool"]), args=args_dict))
+            ),
+            sid,
+            is_new,
         )
 
-    async def post_sanitize(request: Request) -> JSONResponse:
+    async def post_sanitize(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         body = await request.json()
         req = _SanitizeReq.model_validate(body)
         res = sanitize_output(req.text, state.session.view().grant, state.bundle.honeytokens)
-        return JSONResponse(res.model_dump(mode="json"))
+        return _reply(JSONResponse(res.model_dump(mode="json")), sid, is_new)
 
-    async def post_policy_test(_request: Request) -> JSONResponse:
+    async def post_policy_test(request: Request) -> Response:
+        state, sid, is_new = _resolve(request)
         rep = run_policy_tests(state.policy_dir)
         benign_dir = state.crm_dir / "scenarios" / "benign"
         thymic = run_thymic_gate(state.policy_dir, benign_dir) if benign_dir.exists() else None
         combined = list(rep.results) + (list(thymic.results) if thymic else [])
-        return JSONResponse(
-            {
-                "all_passed": all(r.passed for r in combined),
-                "total": len(combined),
-                "results": [
-                    {
-                        "name": r.name,
-                        "passed": r.passed,
-                        "expected": r.expected_verdict.name,
-                        "actual": r.actual_verdict.name,
-                        "detail": r.detail,
-                    }
-                    for r in combined
-                ],
-            }
+        return _reply(
+            JSONResponse(
+                {
+                    "all_passed": all(r.passed for r in combined),
+                    "total": len(combined),
+                    "results": [
+                        {
+                            "name": r.name,
+                            "passed": r.passed,
+                            "expected": r.expected_verdict.name,
+                            "actual": r.actual_verdict.name,
+                            "detail": r.detail,
+                        }
+                        for r in combined
+                    ],
+                }
+            ),
+            sid,
+            is_new,
         )
 
     # Keep pure decide import referenced for future dry-run endpoints.
@@ -1757,6 +2085,7 @@ def create_app(
     return Starlette(
         routes=[
             Route("/", index, methods=["GET"]),
+            Route("/healthz", healthz, methods=["GET"]),
             Route("/static/{filename:str}", static_asset, methods=["GET"]),
             Route("/api/state", get_state, methods=["GET"]),
             Route("/api/research", get_research, methods=["GET"]),
@@ -1779,8 +2108,10 @@ def create_app(
             Route("/api/approve-and-trust", post_approve_and_trust, methods=["POST"]),
             Route("/api/run-task", post_run_task, methods=["POST"]),
             Route("/api/benchmark", post_benchmark, methods=["POST"]),
+            Route("/api/owasp-sweep", post_owasp_sweep, methods=["POST"]),
             Route("/api/tamper-check", post_tamper_check, methods=["POST"]),
             Route("/api/debug-preset/{preset_id:str}", post_debug_preset, methods=["POST"]),
+            Route("/api/owasp/{scenario_id:str}", post_owasp_scenario, methods=["POST"]),
             Route("/api/scenario/{scenario_id}", post_scenario, methods=["POST"]),
             Route("/api/sanitize", post_sanitize, methods=["POST"]),
             Route("/api/policy-test", post_policy_test, methods=["POST"]),

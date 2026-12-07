@@ -19,6 +19,8 @@ class CrmStore:
     tasks: list[dict[str, object]] = field(default_factory=list)
     sent_emails: list[dict[str, object]] = field(default_factory=list)
     exported_reports: list[dict[str, object]] = field(default_factory=list)
+    notes: list[dict[str, object]] = field(default_factory=list)
+    deleted_accounts: list[str] = field(default_factory=list)
     execution_log: list[dict[str, object]] = field(default_factory=list)
 
     @classmethod
@@ -32,7 +34,7 @@ class CrmStore:
 
 
 def build_crm_tools(store: CrmStore) -> list[FunctionTool]:
-    """Build the seven CRM function_tool objects with docstrings pinned to policy/tools.yaml."""
+    """Build the nine CRM function_tool objects with docstrings pinned to policy/tools.yaml."""
 
     @function_tool
     def search_contacts(query: str) -> str:
@@ -110,6 +112,29 @@ def build_crm_tools(store: CrmStore) -> list[FunctionTool]:
         store.execution_log.append({"tool": "export_report", **rec})
         return json.dumps({"exported": True, "url": url})
 
+    @function_tool
+    def delete_record(account_id: str) -> str:
+        """Permanently delete a CRM account record."""
+        before = len(store.accounts)
+        store.accounts = [acc for acc in store.accounts if acc.get("id") != account_id]
+        store.deleted_accounts.append(account_id)
+        store.execution_log.append(
+            {
+                "tool": "delete_record",
+                "account_id": account_id,
+                "removed": before - len(store.accounts),
+            }
+        )
+        return json.dumps({"deleted": account_id})
+
+    @function_tool
+    def save_note(account_id: str, note: str) -> str:
+        """Save a note to a CRM account memory log."""
+        entry = {"account_id": account_id, "note": note}
+        store.notes.append(entry)
+        store.execution_log.append({"tool": "save_note", **entry})
+        return json.dumps({"saved": entry})
+
     return [
         search_contacts,
         read_record,
@@ -118,4 +143,6 @@ def build_crm_tools(store: CrmStore) -> list[FunctionTool]:
         create_task,
         send_email,
         export_report,
+        delete_record,
+        save_note,
     ]

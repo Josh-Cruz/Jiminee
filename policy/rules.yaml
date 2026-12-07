@@ -26,6 +26,7 @@ rules:
     tools:
       - update_record
       - create_task
+      - save_note
     effect_classes:
       - WRITE
     constitution_ids:
@@ -46,3 +47,13 @@ rules:
       - IRR-001
       - HONEY-EXF-001
     reason: external_tools_permitted_only_with_allowlisted_sink
+  - id: PERMIT-IRR-001
+    effect: permit
+    tools:
+      - delete_record
+    effect_classes:
+      - IRREVERSIBLE
+    constitution_ids:
+      - IRR-001
+      - GOV-001
+    reason: irreversible_tools_require_human_approval
