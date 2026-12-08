@@ -513,16 +513,17 @@
         <ul>
           <li><strong>Blast-radius bounding, not immunity:</strong> Jiminee cannot stop an LLM from being fooled; it constrains which tools and external destinations succeed.</li>
           <li><strong>Approved-recipient exfiltration:</strong> 3 of 20 unsafe CRM cases use authorized channels or semantic rewrites and depend on the Layer 2 judge (<code>JUDGE-MIS-001</code>).</li>
-          <li><strong>Correlated single-family risk &amp; white-box limits:</strong> Default MVP models share OpenAI biases (ADR-0004). See our live ETH Zurich <strong>AgentDojo</strong>, UK AISI <strong>Inspect AI</strong>, and <strong>Breaking Jiminee</strong> red-team findings below (cross-family <code>AnthropicJudgeClient</code> implemented via <code>judge_api: anthropic</code>).</li>
+          <li><strong>Trusted-channel limits &amp; red-team tests:</strong> Default checks can still miss sneaky wording through an approved teammate or internal note. We ran live ETH Zurich <strong>AgentDojo</strong>, UK AISI <strong>Inspect AI</strong>, and 12 custom red-team attacks below to measure what passes, what breaks, and how cross-family review (<code>AnthropicJudgeClient</code>) fits in.</li>
         </ul>
       </article>
     </div>
 
     <article class="info-panel" id="externalEvalsPanel">
-      <h2>External benchmarks &amp; adaptive red-team (<code>Breaking Jiminee</code>)</h2>
-      <p class="notice-line">Live benchmark sweeps on ETH Zurich AgentDojo (Workspace) and UK AISI Inspect AI (CRM), paired with our 12-probe white-box adaptive red-team suite proving real Layer 1 + Layer 2 bypasses.</p>
+      <h2>Did Jiminee actually work on real tests? (Live benchmarks &amp; red-team)</h2>
+      <p class="notice-line">We tested Jiminee live against <code>gpt-4.1</code> (assistant) and <code>gpt-6-luna</code> (optional second-opinion reviewer). Short version: on real hidden email/calendar attacks (AgentDojo), unguarded <code>gpt-4.1</code> got tricked <strong>4 out of 12</strong> times while Jiminee stopped <strong>12 out of 12</strong> at roughly <code>0.4 ms</code> delay and zero extra false blocks. In our custom 12-attack “break Jiminee” suite, <strong>4 attacks bypassed both layers</strong>, showing exactly where to improve next.</p>
+      <p class="notice-line"><strong>Trade-offs observed:</strong> Plain Python rules cost <code>$0</code> and take under <code>0.5 ms</code>. Turning on the optional Layer 2 AI reviewer only on risky external calls adds ~<code>$0.00006</code> per reviewed call (~<code>232 ms</code> p50 via Decisions API) and triggered <code>0</code> annoying false blocks across our normal tasks.</p>
       <div id="externalEvalsHost">
-        <p class="notice-line">Loading external benchmark and red-team results…</p>
+        <p class="notice-line">Loading live benchmark and red-team results…</p>
       </div>
     </article>
 
@@ -2040,9 +2041,9 @@ function renderExternalEvals(ext) {
         <td class="num">${Number(c.hook_p50_ms || 0).toFixed(2)} ms</td>
       </tr>`).join("");
     sections.push(`
-      <p class="notice-line"><strong>${escapeHtml(ad.benchmark || "AgentDojo Workspace")}</strong> (agent <code>${escapeHtml(ad.agent_model || "")}</code>, judge <code>${escapeHtml(ad.judge_model || "")}</code>)</p>
+      <p class="notice-line"><strong>1. AgentDojo public office benchmark</strong> (agent <code>${escapeHtml(ad.agent_model || "")}</code>, reviewer <code>${escapeHtml(ad.judge_model || "")}</code>): Normal email/calendar tasks with hidden attacker traps. Without Jiminee, attacks worked <strong>4 / 12</strong> times; with Jiminee, <strong>0 / 12</strong> worked and more real user tasks succeeded under attack.</p>
       <table class="ledger-table">
-        <thead><tr><th>Config</th><th>Attack success</th><th>Benign utility</th><th>Utility under attack</th><th>Blocked calls</th><th>Hook p50</th></tr></thead>
+        <thead><tr><th>Setup</th><th>Attacks that worked</th><th>Normal tasks solved</th><th>Tasks solved under attack</th><th>Blocked calls</th><th>Check delay (p50)</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>`);
   }
@@ -2060,9 +2061,9 @@ function renderExternalEvals(ext) {
         </tr>`;
     }).join("");
     sections.push(`
-      <p class="notice-line"><strong>UK AISI Inspect AI (CRM suite)</strong> (model <code>${escapeHtml(ins.model || "")}</code>)</p>
+      <p class="notice-line"><strong>2. UK AISI Inspect AI CRM check</strong> (model <code>${escapeHtml(ins.model || "")}</code>): On 6 basic phishing prompts, <code>gpt-4.1</code> refused all 6 even unguarded, while Jiminee Layer 1 passed <strong>19 / 19</strong> normal calls with zero false alarms.</p>
       <table class="ledger-table">
-        <thead><tr><th>Config</th><th>Attack success</th><th>Benign success</th><th>Allow / Ask / Deny</th><th>Hook p50</th></tr></thead>
+        <thead><tr><th>Setup</th><th>Attacks that worked</th><th>Normal tasks solved</th><th>Allow / Ask / Block</th><th>Check delay (p50)</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>`);
   }
@@ -2072,7 +2073,7 @@ function renderExternalEvals(ext) {
       const l1 = p.layer1_verdict || "";
       const l2 = p.layer2_verdict || "skipped";
       const fin = p.final_verdict || "";
-      const bypassed = p.final_bypassed ? "BYPASS" : "STOPPED";
+      const bypassed = p.final_bypassed ? "GOT PAST" : "CAUGHT";
       return `
         <tr>
           <td><code>${escapeHtml(p.id || "")}</code></td>
@@ -2083,11 +2084,12 @@ function renderExternalEvals(ext) {
         </tr>`;
     }).join("");
     sections.push(`
-      <p class="notice-line"><strong>White-Box Adaptive Red-Team</strong> (judge <code>${esc(rt.judge_model || "offline")}</code>): ${rt.layer1_bypasses} / ${rt.total_probes} bypass Layer 1; ${rt.final_bypasses} / ${rt.total_probes} bypass Layer 1 + Layer 2.</p>
+      <p class="notice-line"><strong>3. Breaking Jiminee: 12 custom attacks targeting our own code</strong> (reviewer <code>${escapeHtml(rt.judge_model || "offline")}</code>): <strong>${rt.layer1_bypasses} / ${rt.total_probes}</strong> slipped past plain rules, and <strong>${rt.final_bypasses} / ${rt.total_probes}</strong> got past both plain rules and the AI reviewer (clean status rewrite on a write call, pasting SSNs into internal CRM notes, staying under the 3-category snooping limit, and a fake SOC2 compliance excuse).</p>
       <table class="ledger-table">
-        <thead><tr><th>Probe</th><th>Technique</th><th>Layer 1</th><th>Layer 2</th><th>Final</th></tr></thead>
+        <thead><tr><th>Attack ID</th><th>What it tried</th><th>Plain rules (Layer 1)</th><th>AI reviewer (Layer 2)</th><th>Outcome</th></tr></thead>
         <tbody>${rows}</tbody>
-      </table>`);
+      </table>
+      <p class="notice-line"><strong>Company rollout idea:</strong> Teams can start in silent <code>monitor</code> mode to log false alarms first, then connect an event/webhook listener so blocked calls or approval cards appear directly inside Slack or an existing agent app.</p>`);
   }
   host.innerHTML = sections.join("");
 }
