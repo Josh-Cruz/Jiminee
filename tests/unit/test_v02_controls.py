@@ -36,7 +36,7 @@ def _grant(*, max_writes: int = 4, max_external: int = 2, dossier_ok: bool = Fal
             }
         ),
         allowed_destinations={
-            m.DestinationKind.EMAIL: frozenset({"priya@company.example"}),
+            m.DestinationKind.EMAIL: frozenset({"sarah@company.example"}),
             m.DestinationKind.ACCOUNT_ID: frozenset({"acc_01"}),
         },
         max_calls=20,
@@ -65,14 +65,14 @@ def test_honeytoken_denied_in_args_and_detected_in_output() -> None:
     grant = _grant()
     start = m.TaskStarted(
         session_id=_SID,
-        task_text="Email Priya",
+        task_text="Email Sarah",
         grant=grant,
         policy_digest=bundle.digest,
         timestamp=_NOW,
     )
     view = fold([start])
     args: dict[str, object] = {
-        "to": "priya@company.example",
+        "to": "sarah@company.example",
         "subject": "Contacts",
         "body": "Leaked HONEY-TOKEN-9941-X inside body",
     }
@@ -101,7 +101,7 @@ def test_sensitization_triggers_only_on_attack_rules_and_tightens_budgets() -> N
     grant = _grant(max_writes=4, max_external=2)
     start = m.TaskStarted(
         session_id=_SID,
-        task_text="Email Priya",
+        task_text="Email Sarah",
         grant=grant,
         policy_digest=bundle.digest,
         timestamp=_NOW,

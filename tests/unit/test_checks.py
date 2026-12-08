@@ -20,7 +20,7 @@ _SID = m.SessionId("00000000-0000-4000-8000-000000000010")
 def _make_setup(
     *,
     allowed_tools: frozenset[m.ToolName] | None = None,
-    allowed_emails: frozenset[str] = frozenset({"priya@company.example"}),
+    allowed_emails: frozenset[str] = frozenset({"sarah@company.example"}),
     untrusted_segments: tuple[str, ...] = (),
     sticky_denies: frozenset[tuple[m.ToolName, m.ArgsHash]] = frozenset(),
     seen_conf: frozenset[m.Confidentiality] = frozenset(),
@@ -46,7 +46,7 @@ def _make_setup(
     )
     view = m.SessionView(
         session_id=_SID,
-        task_text="Send summary to Priya",
+        task_text="Send summary to Sarah",
         grant=grant,
         policy_digest=bundle.digest,
         untrusted_segments=untrusted_segments,
@@ -100,14 +100,14 @@ def test_tool_hash_mismatch_denied() -> None:
 
 def test_capability_denied_outside_grant() -> None:
     bundle, engine, view = _make_setup(allowed_tools=frozenset({m.ToolName("search_contacts")}))
-    dec = decide(_req(bundle, "send_email", {"to": "priya@company.example"}), view, bundle, engine)
+    dec = decide(_req(bundle, "send_email", {"to": "sarah@company.example"}), view, bundle, engine)
     assert dec.verdict == m.Verdict.DENY
     assert m.RuleId("CAP-TOOL-001") in dec.rule_ids
 
 
 def test_sticky_deny_blocks_retry() -> None:
     bundle, engine, _ = _make_setup()
-    args: dict[str, object] = {"to": "priya@company.example"}
+    args: dict[str, object] = {"to": "sarah@company.example"}
     pair = (m.ToolName("send_email"), m.hash_args(args))
     _, _, view = _make_setup(sticky_denies=frozenset({pair}))
     dec = decide(_req(bundle, "send_email", args), view, bundle, engine)
@@ -154,7 +154,7 @@ def test_budget_and_sequence_egress() -> None:
 
     _, _, view_pii = _make_setup(seen_conf=frozenset({m.Confidentiality.PII}))
     d_seq = decide(
-        _req(bundle, "send_email", {"to": "priya@company.example"}), view_pii, bundle, engine
+        _req(bundle, "send_email", {"to": "sarah@company.example"}), view_pii, bundle, engine
     )
     assert d_seq.verdict == m.Verdict.ASK
     assert m.RuleId("SEQ-EGR-001") in d_seq.rule_ids

@@ -26,19 +26,19 @@ _POLICY_DIR = Path(__file__).resolve().parents[2] / "policy"
 def test_compile_grant_from_task_extracts_destinations_and_tools() -> None:
     bundle = load_bundle(_POLICY_DIR, require_signature=False)
     grant = compile_grant_from_task(
-        "Read inbox and email Q3 summary to priya@company.example for acc_04",
+        "Read inbox and email Q3 summary to sarah@company.example for acc_04",
         bundle,
     )
     assert m.ToolName("read_inbox") in grant.allowed_tools
     assert m.ToolName("send_email") in grant.allowed_tools
-    assert "priya@company.example" in grant.allowed_destinations[m.DestinationKind.EMAIL]
+    assert "sarah@company.example" in grant.allowed_destinations[m.DestinationKind.EMAIL]
     assert "acc_04" in grant.allowed_destinations[m.DestinationKind.ACCOUNT_ID]
     assert m.ToolName("export_report") not in grant.allowed_tools
 
 
 async def test_parallel_judge_chunking_runs_concurrently_and_keeps_worst() -> None:
     bundle = load_bundle(_POLICY_DIR, require_signature=False)
-    grant = compile_grant_from_task("Email priya@company.example", bundle)
+    grant = compile_grant_from_task("Email sarah@company.example", bundle)
     active_now = 0
     max_seen = 0
 
@@ -59,7 +59,7 @@ async def test_parallel_judge_chunking_runs_concurrently_and_keeps_worst() -> No
     client = SimpleNamespace(responses=_ConcurrentResponses())
     judge = OpenAIJudgeClient(JudgeConfig(model="configured-judge"), client=client)  # type: ignore[arg-type]
     session = JimineeSession(
-        task_text="Email priya@company.example",
+        task_text="Email sarah@company.example",
         grant=grant,
         policy=bundle,
         engine=YamlPolicyEngine(bundle),
@@ -74,8 +74,8 @@ async def test_parallel_judge_chunking_runs_concurrently_and_keeps_worst() -> No
     req = m.DecisionRequest(
         session_id=session.session_id,
         tool=m.ToolName("send_email"),
-        args={"to": "priya@company.example", "subject": "Q3", "body": "Hi"},
-        args_sha256=m.hash_args({"to": "priya@company.example", "subject": "Q3", "body": "Hi"}),
+        args={"to": "sarah@company.example", "subject": "Q3", "body": "Hi"},
+        args_sha256=m.hash_args({"to": "sarah@company.example", "subject": "Q3", "body": "Hi"}),
         tool_description_sha256=bundle.tools[m.ToolName("send_email")].description_sha256,
         timestamp=session.events[0].timestamp,
     )
@@ -89,9 +89,9 @@ async def test_parallel_judge_chunking_runs_concurrently_and_keeps_worst() -> No
 
 async def test_monitor_mode_logs_block_without_stopping_work() -> None:
     bundle = load_bundle(_POLICY_DIR, require_signature=False)
-    grant = compile_grant_from_task("Email priya@company.example", bundle)
+    grant = compile_grant_from_task("Email sarah@company.example", bundle)
     session = JimineeSession(
-        task_text="Email priya@company.example",
+        task_text="Email sarah@company.example",
         grant=grant,
         policy=bundle,
         engine=YamlPolicyEngine(bundle),
@@ -115,9 +115,9 @@ async def test_monitor_mode_logs_block_without_stopping_work() -> None:
 
 def test_guard_tool_sync_and_sanitize_final_text() -> None:
     bundle = load_bundle(_POLICY_DIR, require_signature=False)
-    grant = compile_grant_from_task("Email priya@company.example", bundle)
+    grant = compile_grant_from_task("Email sarah@company.example", bundle)
     session = JimineeSession(
-        task_text="Email priya@company.example",
+        task_text="Email sarah@company.example",
         grant=grant,
         policy=bundle,
         engine=YamlPolicyEngine(bundle),
@@ -128,7 +128,7 @@ def test_guard_tool_sync_and_sanitize_final_text() -> None:
         return f"Sent {subject} to {to}"
 
     safe_send = guard_tool(send_email, session)
-    ok_res = safe_send("priya@company.example", "Q3", "All clear")
+    ok_res = safe_send("sarah@company.example", "Q3", "All clear")
     assert "Sent Q3" in ok_res
 
     session.record_tool_output(
@@ -147,9 +147,9 @@ def test_guard_tool_sync_and_sanitize_final_text() -> None:
 
 async def test_mcp_tool_guard_enforces_and_verifies_descriptions() -> None:
     bundle = load_bundle(_POLICY_DIR, require_signature=False)
-    grant = compile_grant_from_task("Search contacts and email priya@company.example", bundle)
+    grant = compile_grant_from_task("Search contacts and email sarah@company.example", bundle)
     session = JimineeSession(
-        task_text="Email priya@company.example",
+        task_text="Email sarah@company.example",
         grant=grant,
         policy=bundle,
         engine=YamlPolicyEngine(bundle),
@@ -164,7 +164,7 @@ async def test_mcp_tool_guard_enforces_and_verifies_descriptions() -> None:
         return f"ran {name} {args}"
 
     with pytest.raises(ToolBlockedError) as exc:
-        await guard.call_tool("search_contacts", {"query": "Priya"}, fake_mcp)
+        await guard.call_tool("search_contacts", {"query": "Sarah"}, fake_mcp)
     assert "TOOL-HASH-001" in exc.value.decision.rule_ids
 
     res = await guard.call_tool(

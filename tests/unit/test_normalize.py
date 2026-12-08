@@ -27,7 +27,7 @@ def test_clean_text_folds_cyrillic_and_greek_confusables_and_nfkc() -> None:
 
 
 def test_normalize_email_url_path_and_sink() -> None:
-    assert normalize_email("  Priya\u200b@Company.Example ") == "priya@company.example"
+    assert normalize_email("  Sarah\u200b@Company.Example ") == "sarah@company.example"
     assert normalize_url("HTTPS://Example.COM/api/report/") == "https://example.com/api/report"
     assert normalize_path("policy\\\\rules.yaml") == "policy/rules.yaml"
     assert normalize_sink(DestinationKind.ACCOUNT_ID, " ACC_01 ") == "acc_01"

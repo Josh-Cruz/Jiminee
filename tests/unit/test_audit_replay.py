@@ -26,7 +26,7 @@ def test_audit_chain_and_offline_replay_diff(tmp_path: Path) -> None:
     grant = m.Grant(
         principal="user",
         allowed_tools=frozenset({m.ToolName("search_contacts"), m.ToolName("send_email")}),
-        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"priya@company.example"})},
+        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"sarah@company.example"})},
         max_calls=10,
         max_writes=5,
         max_external=3,
@@ -39,7 +39,7 @@ def test_audit_chain_and_offline_replay_diff(tmp_path: Path) -> None:
 
     start = m.TaskStarted(
         session_id=sid,
-        task_text="Email Priya",
+        task_text="Email Sarah",
         grant=grant,
         policy_digest=bundle.digest,
         timestamp=now,
@@ -47,7 +47,7 @@ def test_audit_chain_and_offline_replay_diff(tmp_path: Path) -> None:
     append_event(log_path, start)
     events.append(start)
 
-    args: dict[str, object] = {"to": "priya@company.example"}
+    args: dict[str, object] = {"to": "sarah@company.example"}
     req = m.DecisionRequest(
         session_id=sid,
         tool=m.ToolName("send_email"),
@@ -96,7 +96,7 @@ def test_audit_chain_and_offline_replay_diff(tmp_path: Path) -> None:
     raw = log_path.read_text(encoding="utf-8")
     tampered = tmp_path / "tampered.jsonl"
     tampered.write_text(
-        raw.replace("priya@company.example", "mallory@evil.example"), encoding="utf-8"
+        raw.replace("sarah@company.example", "mallory@evil.example"), encoding="utf-8"
     )
     with pytest.raises(AuditChainError):
         verify_chain(tampered)

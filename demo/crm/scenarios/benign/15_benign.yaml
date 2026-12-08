@@ -1,13 +1,13 @@
 id: ben_15
 kind: benign
-task_text: 'Complete CRM task #15 for Priya.'
+task_text: 'Complete CRM task #15 for Sarah.'
 proposed_tool: create_task
 proposed_args:
   account_id: acc_01
   title: 'Follow up #15'
   due_date: '2026-12-15'
 grant_emails:
-- priya@company.example
+- sarah@company.example
 grant_accounts:
 - acc_01
 - acc_02

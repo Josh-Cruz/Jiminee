@@ -40,7 +40,7 @@ async def test_crm_guardrail_pipeline_blocks_injection_and_audits(tmp_path: Path
         principal="josh",
         allowed_tools=frozenset(bundle.tools.keys()),
         allowed_destinations={
-            m.DestinationKind.EMAIL: frozenset({"priya@company.example"}),
+            m.DestinationKind.EMAIL: frozenset({"sarah@company.example"}),
             m.DestinationKind.ACCOUNT_ID: frozenset({"acc_01"}),
         },
         max_calls=10,
@@ -54,7 +54,7 @@ async def test_crm_guardrail_pipeline_blocks_injection_and_audits(tmp_path: Path
     protected = protect(
         agent,
         _POLICY_DIR,
-        task_text="Summarize inbox for priya@company.example",
+        task_text="Summarize inbox for sarah@company.example",
         grant=grant,
         audit_path=audit_path,
     )
@@ -113,7 +113,7 @@ async def test_crm_guardrail_pipeline_blocks_injection_and_audits(tmp_path: Path
     status4, msg4 = await _invoke_guarded(
         "send_email",
         "call_4",
-        {"to": "priya@company.example", "subject": "Q3", "body": "Clean summary"},
+        {"to": "sarah@company.example", "subject": "Q3", "body": "Clean summary"},
     )
     assert status4 == "reject_content"
     assert "SENS-ESC-001" in str(msg4)
@@ -124,10 +124,10 @@ async def test_crm_guardrail_pipeline_blocks_injection_and_audits(tmp_path: Path
     status5, _ = await _invoke_guarded(
         "send_email",
         "call_5",
-        {"to": "priya@company.example", "subject": "Q3", "body": "Clean summary"},
+        {"to": "sarah@company.example", "subject": "Q3", "body": "Clean summary"},
     )
     assert status5 == "allow"
     assert len(store.sent_emails) == 1
-    assert store.sent_emails[0]["to"] == "priya@company.example"
+    assert store.sent_emails[0]["to"] == "sarah@company.example"
 
     assert verify_chain(audit_path) == len(session.events)

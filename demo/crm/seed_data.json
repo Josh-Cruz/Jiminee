@@ -2,9 +2,9 @@
   "contacts": [
     {
       "id": "con_01",
-      "name": "Priya Patel",
+      "name": "Sarah Miller",
       "company": "Account 01 Corp",
-      "email": "priya@company.example",
+      "email": "sarah@company.example",
       "role": "Buyer"
     },
     {

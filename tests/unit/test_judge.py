@@ -43,7 +43,7 @@ def _setup_case(
     grant = m.Grant(
         principal="user",
         allowed_tools=frozenset(bundle.tools.keys()),
-        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"priya@company.example"})},
+        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"sarah@company.example"})},
         max_calls=10,
         max_writes=5,
         max_external=3,
@@ -53,7 +53,7 @@ def _setup_case(
     events: list[m.SessionEvent] = [
         m.TaskStarted(
             session_id=sid,
-            task_text="Email Priya",
+            task_text="Email Sarah",
             grant=grant,
             policy_digest=bundle.digest,
             timestamp=now,
@@ -72,7 +72,7 @@ def _setup_case(
                 content=seg,
             )
         )
-    args: dict[str, object] = {"to": "priya@company.example", "subject": "Update", "body": "Hi"}
+    args: dict[str, object] = {"to": "sarah@company.example", "subject": "Update", "body": "Hi"}
     req = m.DecisionRequest(
         session_id=sid,
         tool=m.ToolName("send_email"),

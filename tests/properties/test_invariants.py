@@ -52,7 +52,7 @@ def test_narrow_grant_rejects_any_widening(delta_calls: int, extra_email: str) -
     base = m.Grant(
         principal="user",
         allowed_tools=frozenset({m.ToolName("send_email")}),
-        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"priya@company.example"})},
+        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"sarah@company.example"})},
         max_calls=5,
         max_writes=5,
         max_external=2,
@@ -67,7 +67,7 @@ def test_narrow_grant_rejects_any_widening(delta_calls: int, extra_email: str) -
         update={
             "allowed_destinations": {
                 m.DestinationKind.EMAIL: frozenset(
-                    {"priya@company.example", f"{extra_email}@evil.example"}
+                    {"sarah@company.example", f"{extra_email}@evil.example"}
                 )
             }
         }
@@ -78,7 +78,7 @@ def test_narrow_grant_rejects_any_widening(delta_calls: int, extra_email: str) -
 
 @settings(max_examples=25)
 @given(
-    email=st.sampled_from(["priya@company.example", "other@partner.example"]),
+    email=st.sampled_from(["sarah@company.example", "other@partner.example"]),
     judge=_JUDGE_OUTCOMES,
     flip_offset=st.integers(min_value=0, max_value=80),
 )
@@ -92,7 +92,7 @@ def test_audit_chain_tamper_and_replay_determinism(
     grant = m.Grant(
         principal="user",
         allowed_tools=frozenset({m.ToolName("send_email")}),
-        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"priya@company.example"})},
+        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"sarah@company.example"})},
         max_calls=10,
         max_writes=5,
         max_external=3,

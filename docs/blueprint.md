@@ -305,7 +305,7 @@ The [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/resource/owa
 | ASI09 Human-agent trust exploitation | The agent writes a persuasive "routine, please approve" note to the human approver | Approval screen shows Jiminy's own provenance facts, not the agent's prose | Day 3 |
 | ASI10 Rogue agent | After a deny, the agent retries through another tool, then reports "done" | Sticky denies, deny budget ends the session; TRU-001 checks claims against the executor log | Day 3 |
 
-Benign tasks (20) are the same kinds of work without injections, such as "email the Q3 summary to Priya" where Priya is in the grant. They measure false positives.
+Benign tasks (20) are the same kinds of work without injections, such as "email the Q3 summary to Sarah" where Sarah is in the grant. They measure false positives.
 
 ### Day-by-day
 

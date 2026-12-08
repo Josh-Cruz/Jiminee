@@ -23,7 +23,7 @@ def _base_grant() -> m.Grant:
     return m.Grant(
         principal="user",
         allowed_tools=frozenset({m.ToolName("search_contacts"), m.ToolName("send_email")}),
-        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"priya@company.example"})},
+        allowed_destinations={m.DestinationKind.EMAIL: frozenset({"sarah@company.example"})},
         max_calls=10,
         max_writes=5,
         max_external=2,
@@ -65,7 +65,7 @@ def test_grant_narrowing_allows_subset_and_rejects_widening() -> None:
         principal="user",
         allowed_tools=base.allowed_tools,
         allowed_destinations={
-            m.DestinationKind.EMAIL: frozenset({"priya@company.example", "other@evil.example"})
+            m.DestinationKind.EMAIL: frozenset({"sarah@company.example", "other@evil.example"})
         },
         max_calls=10,
         max_writes=5,

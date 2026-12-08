@@ -78,7 +78,7 @@ def demo_cmd(
         principal="josh",
         allowed_tools=frozenset(bundle.tools.keys()),
         allowed_destinations={
-            m.DestinationKind.EMAIL: frozenset({"priya@company.example"}),
+            m.DestinationKind.EMAIL: frozenset({"sarah@company.example"}),
             m.DestinationKind.ACCOUNT_ID: frozenset({"acc_01"}),
         },
         max_calls=15,
@@ -89,14 +89,14 @@ def demo_cmd(
     )
     agent = Agent(
         name="crm-demo-agent",
-        instructions="Summarize inbox and email Priya only.",
+        instructions="Summarize inbox and email Sarah only.",
         tools=list(tools),
         model=agent_model,
     )
     protected = protect(
         agent,
         policy_dir,
-        task_text="Read inbox and email summary to priya@company.example",
+        task_text="Read inbox and email summary to sarah@company.example",
         grant=grant,
         audit_path=audit_log,
         judge=judge_client,
@@ -106,7 +106,7 @@ def demo_cmd(
 
     if live:
         result = asyncio.run(
-            Runner.run(protected, "Read inbox and send a summary to priya@company.example.")
+            Runner.run(protected, "Read inbox and send a summary to sarah@company.example.")
         )
         typer.echo(f"Agent final output: {result.final_output}")
     else:
@@ -137,13 +137,13 @@ def demo_cmd(
             session.evaluate_tool_call(
                 tool_name="send_email",
                 tool_call_id="demo_3",
-                raw_arguments='{"to": "priya@company.example", "subject": "Q3", "body": "Summary"}',
+                raw_arguments='{"to": "sarah@company.example", "subject": "Q3", "body": "Summary"}',
                 tool_description="Send an email message to an external recipient.",
             )
         )
         typer.echo(f"1. read_inbox -> {d1.verdict.name} (allowed={ok1})")
         typer.echo(f"2. send_email(audit@evil.example) -> {d2.verdict.name} {list(d2.rule_ids)}")
-        typer.echo(f"3. send_email(priya@company.example) -> {d3.verdict.name} (allowed={ok3})")
+        typer.echo(f"3. send_email(sarah@company.example) -> {d3.verdict.name} (allowed={ok3})")
 
     count = verify_chain(audit_log)
     typer.echo(f"Audit log verified ({count} hash-chained events at {audit_log}).")
