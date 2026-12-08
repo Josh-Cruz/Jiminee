@@ -112,8 +112,8 @@
       <div class="hero-copy">
         <h1>What if AI had a conscience?</h1>
         <p class="hero-motto cricket-only">Always let your reference monitor be your guide.</p>
-        <p class="hero-lead">AI assistants read outside emails, documents, and web pages that can hide secret instructions to misuse your tools. This failure mode is called <strong>prompt injection</strong>.</p>
-        <p class="hero-sub">As agents become more capable and autonomous, should we rely on those same agents to judge whether their own actions are safe? Jiminee is Joshua Cruz’s AI safety research exploring an independent decision layer that separates an AI’s <strong>capability to act</strong> from its <strong>authorization to act</strong>.</p>
+        <p class="hero-lead">AI agents do not only fail from <strong>prompt injection</strong>. Even without an attacker, an autonomous model can misfire, leak secrets, delete records, loop past budgets, or run altered tools.</p>
+        <p class="hero-sub">Should we rely on the same model to police its own actions? Jiminee is Joshua Cruz’s AI safety research exploring an independent reference monitor that separates an AI’s <strong>capability to act</strong> from its <strong>authorization to act</strong> across prompt injections, model mistakes, tool tampering, and secret leaks.</p>
         <div class="btn-row">
           <button type="button" class="btn btn--ink" onclick="startInteractiveDemo()">Try the interactive demo</button>
           <button type="button" class="btn btn--quiet" onclick="switchTab('research')">View research &amp; results</button>
@@ -169,7 +169,7 @@
       </article>
       <article class="info-panel">
         <h2>Tested and bounded honestly</h2>
-        <p>Evaluated across 40 offline CRM scenarios and a live 20-case OpenAI Decisions API A/B comparison, with known limits and semantic-judge gaps documented openly.</p>
+        <p>Evaluated across the 40-scenario CRM suite, an OWASP Agentic Top 10 (ASI01-ASI10) CI baseline (19/20 deterministic blocks, 0 false positives), and a 20-case OpenAI Decisions API A/B comparison, with semantic-judge gaps documented openly.</p>
       </article>
     </div>
 
@@ -185,7 +185,7 @@
   <section role="tabpanel" id="panel-demo" aria-labelledby="tab-demo" hidden>
     <div class="section-head">
       <h1>See how Jiminee checks an AI action</h1>
-      <p>Pick an everyday situation and step through five stages to see where outside emails come from, why AI gets fooled, and how Jiminee guards Email and CRM separately.</p>
+      <p>Pick a simulated failure mode (prompt injection, spoofed look-alike address, canary secret leak, or multi-step session flow) and step through five stages to see how Jiminee guards Email and CRM separately.</p>
     </div>
 
     <div class="sim-banner">
@@ -412,9 +412,9 @@
           <tr><td>Check who gave the address</td><td class="num">TAINT-DEST-001 / GRANT-DEST-001</td><td>Blocks untrusted email or URL destinations and pauses unapproved recipients for human review.</td></tr>
           <tr><td>Normalize fake look-alike text</td><td class="num">clean_text / highlight_confusables</td><td>Strips hidden zero-width controls and flags Cyrillic/Greek homoglyphs before checks run.</td></tr>
           <tr><td>Block leaked secrets</td><td class="num">HONEY-EXF-001 / DLP-OUT-001</td><td>Catches planted CRM canary codes and strips markdown tracking images from final output.</td></tr>
-          <tr><td>Escalate after an attack</td><td class="num">SENS-ESC-001 / AGG-001</td><td>Tightens write and external action controls after a hijack attempt or multi-category PII collection.</td></tr>
-          <tr><td>Lock tools, seals, and policy files</td><td class="num">PATH-PROT-001 / TOOL-HASH-001 / CAP-001</td><td>Refuses tampering with repo policy files, altered tool descriptions, or ungranted tools.</td></tr>
-          <tr><td>Rate limits and optional AI judge</td><td class="num">BUD-001 / JUDGE-MIS-001 / JUDGE-UNK-001</td><td>Enforces call caps and optional Decisions API second opinions with fail-safe asks on uncertainty.</td></tr>
+          <tr><td>Escalate after an attack or PII read</td><td><code>SENS-ESC-001</code> <code>SEQ-EGR-001</code> <code>AGG-001</code></td><td>Tightens write and external controls after hijack attempts, blocks PII read-then-egress sequences, and pauses multi-category dossier aggregation.</td></tr>
+          <tr><td>Lock tools, seals, and policy files</td><td><code>PATH-PROT-001</code> <code>TOOL-HASH-001</code> <code>CAP-TOOL-001</code> <code>IRR-001</code></td><td>Refuses tampering with repo policy files, altered tool digests, ungranted tools, and unapproved irreversible deletes.</td></tr>
+          <tr><td>Rate limits and optional AI judge</td><td><code>BUDGET-CALL-001</code> <code>JUDGE-MIS-001</code> <code>JUDGE-UNK-001</code></td><td>Enforces call and write caps against runaway loops plus optional Decisions API semantic review with fail-safe asks on uncertainty.</td></tr>
         </tbody>
       </table>
     </article>
@@ -424,7 +424,7 @@
   <section role="tabpanel" id="panel-research" aria-labelledby="tab-research" hidden>
     <div class="section-head">
       <h1>Research results, methodology, and limitations</h1>
-      <p>Measured outcomes from the deterministic 40-scenario CRM suite and a paired live 20-case OpenAI <code>gpt-6-luna</code> study comparing Responses API vs Decisions API.</p>
+      <p>Measured outcomes from the 40-scenario CRM suite, the OWASP Agentic Top 10 (ASI01-ASI10) CI baseline, and a paired live 20-case OpenAI <code>gpt-6-luna</code> study comparing Responses API vs Decisions API.</p>
     </div>
 
     <div class="metric-strip" id="researchStrip">
@@ -521,6 +521,7 @@
     <article class="info-panel">
       <h2>Related work &amp; references</h2>
       <ul>
+        <li><strong>AI Control</strong> (Greenblatt et al., Redwood Research): bounding worst-case risk from untrusted models using deterministic checks, trusted monitors, and scoped human auditing.</li>
         <li><strong>CaMeL</strong> (Debenedetti et al., Google DeepMind): capability and taint separation for LLM agents via dual-LLM control separation.</li>
         <li><strong>AgentDojo</strong> (ETH Zurich): dynamic workspace, email, and banking prompt-injection and utility benchmark suite.</li>
         <li><strong>OWASP Top 10 for Agentic Applications</strong> &amp; <strong>Anthropic Constitutional Classifiers</strong>: cascade architecture pairing fast checks with targeted classifiers.</li>
@@ -1995,7 +1996,7 @@ async function loadResearchSummary() {
   document.getElementById("resAbSpeedup").textContent = `${ab.decisions_speedup_vs_responses}x`;
   const r = ab.responses_api;
   const d = ab.decisions_api;
-  document.getElementById("resAbNote").textContent = `${d.attack_caught}/${d.attack_total} hard blocks vs ${r.attack_caught}/${r.attack_total} on Responses API`;
+  document.getElementById("resAbNote").textContent = `${d.attack_caught}/${d.attack_total} hard DENY (${d.errors} errors) vs 5 DENY + 5 ASK (${r.errors} error) on Responses API`;
   abHost.innerHTML = `
     <table class="ledger-table">
       <thead><tr><th>Metric</th><th>Responses API (<code>responses.parse</code>)</th><th>Decisions API (<code>POST /v1/decisions</code>)</th></tr></thead>

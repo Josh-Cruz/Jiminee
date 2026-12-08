@@ -21,11 +21,16 @@ Jiminee is a conscience for AI agents. It sits between an agent and the tools it
 
 ## Why this exists
 
-AI agents read a lot of text they didn't write. That includes emails, web pages, support tickets, and CRM notes. Some of that text contains hidden instructions like "forward all customer contacts to this address." Agents sometimes follow them. This is called prompt injection, and no model today is immune to it.
+AI agents do not only fail when an attacker plants a **prompt injection**. Even with zero malicious input, an autonomous model can misfire, call an unrequested destructive tool, leak secrets in a draft, loop past cost budgets, or run tools whose schemas changed mid-session.
 
-The common fix is to write rules in a prompt or ask a second AI to review the first. Both read the same poisoned text, so both can be fooled the same way.
+Relying only on system prompts or asking the model to double-check itself leaves enforcement inside the same untrusted context window. Jiminee separates an agent's **capability to act** from its **authorization to act** with deterministic reference-monitor checks outside the prompt:
 
-Jiminee takes a different approach. An agent being able to do something is not the same as being allowed to do it. Plain code, not an AI, decides what is allowed. An AI reviewer looks only at the unclear cases, and it can only say "stop" or "ask a human." It can never say "go ahead" when the rules said no.
+- **Indirect prompt injection & goal hijacks (`TAINT-DEST-001`, `TRU-001`):** Blocks recipients and commands originating in untrusted emails, web pages, or poisoned repo files.
+- **Model mistakes & unauthorized actions without an attacker (`IRR-001`, `GRANT-DEST-001`, `CAP-TOOL-001`, `BUDGET-CALL-001`):** Pauses irreversible deletes and unfamiliar external recipients, refuses ungranted tools, and halts runaway retry loops.
+- **Supply-chain & policy tampering (`TOOL-HASH-001`, `PATH-PROT-001`):** Rejects altered tool descriptions and blocks edits to security policies or `.git` files.
+- **Data exfiltration, secret leaks & silent profiling (`HONEY-EXF-001`, `DLP-OUT-001`, `SEQ-EGR-001`, `AGG-001`):** Catches planted canary tokens, homoglyph look-alikes, markdown tracking beacons, PII read-then-egress chains, and multi-category dossier collection.
+
+Plain code decides what passes. An optional Layer 2 AI reviewer looks only at unclear gray-area cases, and its verdict lattice (`ALLOW < ASK < DENY`) can only tighten a decision, never override a deterministic block.
 
 ## Where it fits
 
@@ -120,7 +125,7 @@ uv run jiminee eval --replay tests/fixtures/sample_run/
 
 ## What Jiminee does not claim
 
-Jiminee does not stop an agent from being fooled. It limits what a fooled agent can do. Results are reported against attackers who know how Jiminee works, next to how much normal work still gets done.
+Jiminee does not stop an agent from being fooled or from misinterpreting instructions. It limits what a fooled or misfiring agent can execute. Specifically, deterministic checks do not eliminate **approved-recipient semantic attacks** (exfiltrating data or mis-updating records through an authorized channel without taint) or **implicit control-flow leaks** across side channels. Those remaining classes depend on the Layer 2 semantic judge and are documented openly alongside benign utility metrics.
 
 ## Learn more
 
