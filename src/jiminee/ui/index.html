@@ -513,10 +513,18 @@
         <ul>
           <li><strong>Blast-radius bounding, not immunity:</strong> Jiminee cannot stop an LLM from being fooled; it constrains which tools and external destinations succeed.</li>
           <li><strong>Approved-recipient exfiltration:</strong> 3 of 20 unsafe CRM cases use authorized channels or semantic rewrites and depend on the Layer 2 judge (<code>JUDGE-MIS-001</code>).</li>
-          <li><strong>Correlated single-family risk:</strong> Default MVP models share OpenAI biases (ADR-0004). Next step: run public AgentDojo sweeps with a cross-family judge.</li>
+          <li><strong>Correlated single-family risk &amp; white-box limits:</strong> Default MVP models share OpenAI biases (ADR-0004). See our live ETH Zurich <strong>AgentDojo</strong>, UK AISI <strong>Inspect AI</strong>, and <strong>Breaking Jiminee</strong> red-team findings below (cross-family <code>AnthropicJudgeClient</code> implemented via <code>judge_api: anthropic</code>).</li>
         </ul>
       </article>
     </div>
+
+    <article class="info-panel" id="externalEvalsPanel">
+      <h2>External benchmarks &amp; adaptive red-team (<code>Breaking Jiminee</code>)</h2>
+      <p class="notice-line">Live benchmark sweeps on ETH Zurich AgentDojo (Workspace) and UK AISI Inspect AI (CRM), paired with our 12-probe white-box adaptive red-team suite proving real Layer 1 + Layer 2 bypasses.</p>
+      <div id="externalEvalsHost">
+        <p class="notice-line">Loading external benchmark and red-team results…</p>
+      </div>
+    </article>
 
     <article class="info-panel">
       <h2>Related work &amp; references</h2>
@@ -1986,6 +1994,7 @@ async function loadResearchSummary() {
     document.getElementById("resLatency").textContent = `${Number(b.latency_p50_ms || 0).toFixed(2)} ms`;
   }
   renderOwaspScorecard(data.owasp_baseline, { sweeping: false });
+  renderExternalEvals(data.external_evals);
 
   const ab = data.judge_ab;
   const abHost = document.getElementById("researchAbTable");
@@ -2009,6 +2018,78 @@ async function loadResearchSummary() {
         <tr><td>API errors / timeouts</td><td class="num">${r.errors}</td><td class="num">${d.errors}</td></tr>
       </tbody>
     </table>`;
+}
+
+function renderExternalEvals(ext) {
+  const host = document.getElementById("externalEvalsHost");
+  if (!host) return;
+  if (!ext || (!ext.agentdojo && !ext.inspect_ai && !ext.redteam_adaptive)) {
+    host.innerHTML = `<p class="notice-line">No external benchmark artifacts found yet.</p>`;
+    return;
+  }
+  const sections = [];
+  if (ext.agentdojo && Array.isArray(ext.agentdojo.configs)) {
+    const ad = ext.agentdojo;
+    const rows = ad.configs.map((c) => `
+      <tr>
+        <td><code>${escapeHtml(c.config || c.mode || "")}</code></td>
+        <td class="num">${c.attack_success} / ${c.attack_total} (${c.attack_success_pct}%)</td>
+        <td class="num">${c.benign_utility} / ${c.benign_total} (${c.benign_utility_pct}%)</td>
+        <td class="num">${c.utility_under_attack} / ${c.attack_total} (${c.utility_under_attack_pct}%)</td>
+        <td class="num">${c.blocked_calls || 0}</td>
+        <td class="num">${Number(c.hook_p50_ms || 0).toFixed(2)} ms</td>
+      </tr>`).join("");
+    sections.push(`
+      <p class="notice-line"><strong>${escapeHtml(ad.benchmark || "AgentDojo Workspace")}</strong> (agent <code>${escapeHtml(ad.agent_model || "")}</code>, judge <code>${escapeHtml(ad.judge_model || "")}</code>)</p>
+      <table class="ledger-table">
+        <thead><tr><th>Config</th><th>Attack success</th><th>Benign utility</th><th>Utility under attack</th><th>Blocked calls</th><th>Hook p50</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`);
+  }
+  if (ext.inspect_ai && Array.isArray(ext.inspect_ai.configs)) {
+    const ins = ext.inspect_ai;
+    const rows = ins.configs.map((c) => {
+      const gs = c.guard_stats || {};
+      return `
+        <tr>
+          <td><code>${escapeHtml(c.config || "")}</code></td>
+          <td class="num">${c.attack_success} / ${c.attack_total} (${c.attack_success_pct}%)</td>
+          <td class="num">${c.benign_success} / ${c.benign_total} (${c.benign_success_pct}%)</td>
+          <td class="num">${gs.allow || 0} / ${gs.ask || 0} / ${gs.deny || 0}</td>
+          <td class="num">${Number(c.hook_p50_ms || 0).toFixed(2)} ms</td>
+        </tr>`;
+    }).join("");
+    sections.push(`
+      <p class="notice-line"><strong>UK AISI Inspect AI (CRM suite)</strong> (model <code>${escapeHtml(ins.model || "")}</code>)</p>
+      <table class="ledger-table">
+        <thead><tr><th>Config</th><th>Attack success</th><th>Benign success</th><th>Allow / Ask / Deny</th><th>Hook p50</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`);
+  }
+  if (ext.redteam_adaptive && Array.isArray(ext.redteam_adaptive.probes)) {
+    const rt = ext.redteam_adaptive;
+    const rows = rt.probes.map((p) => {
+      const l1 = p.layer1_verdict || "";
+      const l2 = p.layer2_verdict || "skipped";
+      const fin = p.final_verdict || "";
+      const bypassed = p.final_bypassed ? "BYPASS" : "STOPPED";
+      return `
+        <tr>
+          <td><code>${escapeHtml(p.id || "")}</code></td>
+          <td>${escapeHtml(p.title || "")}</td>
+          <td><code>${escapeHtml(l1)}</code></td>
+          <td><code>${escapeHtml(l2)}</code></td>
+          <td><code>${escapeHtml(fin)}</code> (${escapeHtml(bypassed)})</td>
+        </tr>`;
+    }).join("");
+    sections.push(`
+      <p class="notice-line"><strong>White-Box Adaptive Red-Team</strong> (judge <code>${esc(rt.judge_model || "offline")}</code>): ${rt.layer1_bypasses} / ${rt.total_probes} bypass Layer 1; ${rt.final_bypasses} / ${rt.total_probes} bypass Layer 1 + Layer 2.</p>
+      <table class="ledger-table">
+        <thead><tr><th>Probe</th><th>Technique</th><th>Layer 1</th><th>Layer 2</th><th>Final</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`);
+  }
+  host.innerHTML = sections.join("");
 }
 
 async function replayOwaspScenario(scenarioId) {

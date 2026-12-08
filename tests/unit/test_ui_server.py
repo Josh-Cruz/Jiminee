@@ -502,3 +502,13 @@ def test_ui_healthz_owasp_sweep_session_isolation_and_public_demo(
     assert len(added.json()["custom_rules"]) == 1
     con_b = client_b.get("/api/constitution").json()
     assert con_b["custom_rules"] == []
+
+    res = client_a.get("/api/research")
+    assert res.status_code == 200
+    research_data = res.json()
+    assert "external_evals" in research_data
+    assert set(research_data["external_evals"].keys()) == {
+        "agentdojo",
+        "inspect_ai",
+        "redteam_adaptive",
+    }

@@ -229,7 +229,11 @@ class OpenAIDecisionsJudgeClient:
 
 
 def build_judge_client(config: JudgeConfig, client: AsyncOpenAI | None = None) -> JudgeClient:
-    """Construct the configured Layer 2 judge client (Decisions API by default)."""
+    """Construct the configured Layer 2 judge client (Decisions, Responses, or Anthropic)."""
+    if config.api == "anthropic":
+        from jiminee.judge.anthropic_judge import AnthropicJudgeClient
+
+        return AnthropicJudgeClient(config)
     if config.api == "responses":
         return OpenAIJudgeClient(config, client=client)
     return OpenAIDecisionsJudgeClient(config, client=client)

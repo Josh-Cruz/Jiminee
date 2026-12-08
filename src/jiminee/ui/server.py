@@ -1659,6 +1659,21 @@ class PlaygroundState:
                     "decisions_api": ab_map.get("decisions_api"),
                 }
 
+        def _load_optional_result(filename: str) -> dict[str, object] | None:
+            result_path = self.repo_root / "evals" / "results" / filename
+            if not result_path.exists():
+                return None
+            raw_obj: object = json.loads(result_path.read_text(encoding="utf-8"))
+            if not isinstance(raw_obj, dict):
+                return None
+            return _DICT_ADAPTER.validate_python(raw_obj)
+
+        external_evals: dict[str, object] = {
+            "agentdojo": _load_optional_result("agentdojo_workspace.json"),
+            "inspect_ai": _load_optional_result("inspect_summary.json"),
+            "redteam_adaptive": _load_optional_result("redteam_adaptive.json"),
+        }
+
         summary: dict[str, object] = {
             "constitution_rule_count": constitution_rules,
             "policy_fixture_count": policy_tests_count + thymic_count,
@@ -1678,6 +1693,7 @@ class PlaygroundState:
             },
             "owasp_baseline": owasp,
             "judge_ab": judge_ab,
+            "external_evals": external_evals,
         }
         self._research_cache = summary
         return summary

@@ -7,6 +7,10 @@
 .env
 .hallmark
 docs/media
+logs
+evals/results/*/raw
+evals/results/agentdojo_logs
+evals/results/inspect_logs
 node_modules
 __pycache__
 *.pyc

@@ -20,6 +20,12 @@ dependencies = [
 [project.scripts]
 jiminee = "jiminee.cli:app"
 
+[project.optional-dependencies]
+evals = [
+	"agentdojo>=0.1.35",
+	"inspect-ai>=0.3.0",
+]
+
 [dependency-groups]
 dev = [
 	"pytest>=8.3",

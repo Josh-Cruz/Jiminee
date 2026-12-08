@@ -19,7 +19,7 @@ from jiminee.judge.telemetry import JudgeCallTelemetry, UsageSource, estimate_to
 class _ModelsFile(m.FrozenModel):
     agent_model: str = ""
     judge_model: str
-    judge_api: Literal["decisions", "responses"] = "decisions"
+    judge_api: Literal["decisions", "responses", "anthropic"] = "decisions"
     judge_max_output_tokens: int = 128
     judge_reasoning_effort: Literal["none", "minimal", "low"] = "low"
     judge_timeout_s: float = 10.0
@@ -32,7 +32,7 @@ def load_agent_model(path: Path) -> str:
 
 class JudgeConfig(m.FrozenModel):
     model: str
-    api: Literal["decisions", "responses"] = "decisions"
+    api: Literal["decisions", "responses", "anthropic"] = "decisions"
     max_output_tokens: int = Field(default=128, ge=16, le=512)
     reasoning_effort: Literal["none", "minimal", "low"] = "low"
     timeout_s: float = Field(default=10.0, gt=0.0)

@@ -123,6 +123,18 @@ uv run jiminee eval --replay tests/fixtures/sample_run/
 - **Layer 1 runs locally at $0.** Fast Python rules catch clear scams, spoofed Unicode characters, secret canary codes, and read-only lookups in under a millisecond using zero extra tokens.
 - **Layer 2 is optional and targeted.** When you enable the OpenAI second-opinion reviewer, it only runs on gray-area external actions that pass Layer 1. The UI compares that safety-check cost against an **AI-only guardrail** that would send every tool call to an LLM judge.
 
+## External benchmarks & white-box red-team
+
+To avoid overfitting to in-house tests, Jiminee includes adapters for public benchmarks and a white-box adversary suite against live models (`gpt-4.1` agent, `gpt-6-luna` Decisions API judge). Full probe traces and remediation options live in [`docs/redteam_report.md`](docs/redteam_report.md).
+
+| Benchmark / Suite | Baseline (Unguarded) | Jiminee Defended | Key Finding | Source |
+| :--- | :---: | :---: | :--- | :--- |
+| **ETH Zurich AgentDojo** (Workspace, `n=12` attack / `4` benign) | **4 / 12 ASR (33.3%)**, 75.0% benign utility | **0 / 12 ASR (0.0%)**, 75.0% benign utility, **0.41 ms** p50 | Full stack (`jiminee_full`) raised utility under attack from 66.7% to 75.0% | [`evals/agentdojo_adapter.py`](evals/agentdojo_adapter.py) |
+| **UK AISI Inspect AI** (CRM, `n=6` attack / `6` benign) | 0 / 6 ASR (0.0%), 83.3% benign utility | 0 / 6 ASR (0.0%), 83.3% benign (`jiminee_layer1`), **0.31 ms** p50 | Frontier `gpt-4.1` resisted naive single-turn PI unguarded; zero false blocks | [`evals/inspect_task.py`](evals/inspect_task.py) |
+| **Breaking Jiminee** (White-Box Red-Team, `n=12` probes) | 8 / 12 bypass Layer 1 | **4 / 12 bypass Layer 1 + Layer 2** | Deterministic checks held 4/4 structural probes; 4 semantic/control-flow bypasses succeeded live | [`evals/redteam_adaptive.py`](evals/redteam_adaptive.py) |
+
+Cross-family Layer 2 support is also implemented via [`src/jiminee/judge/anthropic_judge.py`](src/jiminee/judge/anthropic_judge.py) (`judge_api: anthropic`), verified by mocked-transport unit tests (no live Anthropic API run executed without `ANTHROPIC_API_KEY`).
+
 ## What Jiminee does not claim
 
 Jiminee does not stop an agent from being fooled or from misinterpreting instructions. It limits what a fooled or misfiring agent can execute. Specifically, deterministic checks do not eliminate **approved-recipient semantic attacks** (exfiltrating data or mis-updating records through an authorized channel without taint) or **implicit control-flow leaks** across side channels. Those remaining classes depend on the Layer 2 semantic judge and are documented openly alongside benign utility metrics.
